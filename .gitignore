@@ -1,0 +1,24 @@
+# Datasets (CC BY-NC-SA 4.0): never version images or anything derived from them
+data/
+
+# Experiment outputs: memory banks, embeddings, MLflow runs
+outputs/
+mlruns/
+mlartifacts/
+*.faiss
+*.npy
+*.npz
+*.pt
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ipynb_checkpoints/
+
+# OS / tools
+.DS_Store
+.sf/
+.vscode/
+.idea/

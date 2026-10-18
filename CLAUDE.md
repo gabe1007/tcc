@@ -1,0 +1,133 @@
+# CLAUDE.md — TCC: detecção de anomalias industriais com poucas imagens
+
+## Contexto
+
+TCC individual de **Gabriel dos Santos** no MBA em Machine Learning in Production (ITI/UFSCar, Turma E).
+O código e a monografia são produzidos com o Claude, sob supervisão do Gabriel. Ele vai defender o trabalho
+na banca, então **explique as decisões técnicas** (o quê, por quê, alternativas descartadas) de forma curta,
+e não tome decisões grandes de escopo sem perguntar.
+
+**Tema:** Detecção de anomalias industriais com poucas imagens em produção: cadastro de novos produtos,
+calibração de limiar e monitoramento.
+
+**Pergunta de pesquisa:** com N imagens normais de um produto novo (N = 1, 2, 5, 10, 20), como calibrar
+automaticamente o limiar OK/defeito **sem nenhum exemplo de defeito**, e qual o desempenho resultante
+(taxa de falso alarme e de defeitos não detectados) em condições normais e sob mudança de iluminação?
+
+**Contribuição esperada:** a ponte entre "funciona no benchmark" e "funciona na fábrica". O método de
+detecção é publicado (AnomalyDINO); a contribuição está na calibração do limiar, no pipeline de cadastro,
+no serving e no monitoramento. Não inventar um detector novo.
+
+## Prazos (pontos de controle do curso)
+
+| Data | Marco | Entrega prevista |
+|---|---|---|
+| 17/10/2026 | Estágio 2 | Ambiente, análise exploratória, categorias selecionadas, método base reproduzido em uma categoria |
+| 31/10/2026 | Estágio 3 | Experimentos com N imagens normais + calibração do limiar; primeiros resultados |
+| 14/11/2026 | Estágio 4 | Pipeline de cadastro de produto funcionando; resultados consolidados; início da escrita |
+| 28/11/2026 | Estágio 5 | Serviço de inferência, testes de carga, monitoramento com simulação de drift; texto preliminar |
+| 12 ou 19/12/2026 | Pré-banca | Trabalho completo |
+| 16 ou 23/01/2027 | Defesa | Versão final |
+
+O Estágio 5 é o mais apertado: manter serving e monitoramento enxutos.
+
+## Estado atual
+
+- Tema, fonte de dados e cronograma aprovados/entregues.
+- Repositório Git inicializado (branch `main`). Estrutura: `data/` (fora do Git), `src/tcc/`, `configs/`,
+  `notebooks/`, `tests/`, `docs/`. Ambiente com uv, Python 3.12 e versões exatas (`uv sync`).
+- MVTec AD completo em `data/mvtec_ad/` (15 categorias, 4,9 GB). Contagens conferidas: 3.629 normais de
+  treino, 467 normais e 1.258 defeituosas no teste.
+- MVTec AD 2 ainda não baixado (30,4 GB no total). Baixar só os cenários necessários quando chegar o
+  experimento de iluminação; os menores são `vial` (0,77 GB) e `fruit_jelly` (1,2 GB).
+- Pesquisa bibliográfica em `docs/pesquisa_bibliografica.md` (papers, datasets, lacuna, BibTeX).
+  Respeitar as marcações de verificação: referências marcadas como não verificadas devem ser conferidas
+  antes de entrar na monografia.
+
+## Próximos passos (Estágio 2)
+
+1. ~~**Estruturar o repositório**~~ (feito em 17/10/2026).
+2. **Análise exploratória:** imagens por categoria e split, tipos de defeito, resolução, exemplos visuais,
+   objetos vs. texturas. O resultado embasa a escolha das categorias e vira material da apresentação.
+3. **Reproduzir o AnomalyDINO em `bottle`** com N = 1, 2, 4, 8, 16 e comparar com o paper.
+4. **Propor as categorias** com base na análise (ver critérios abaixo).
+
+## Dados
+
+- **MVTec AD** (Bergmann et al., CVPR 2019): `train/good` só tem imagens normais; `test/` tem normais
+  (`good`) e defeituosas por tipo; `ground_truth/` tem máscaras por pixel dos defeitos.
+- **MVTec AD 2** (Heckler-Kram et al., IJCV 2026): 8 cenários (can, fabric, fruit_jelly, rice,
+  sheet_metal, vial, wallplugs, walnuts). O teste público inclui iluminações ausentes no treino; só ele tem
+  anotações públicas. Os testes privados só são avaliados no servidor oficial.
+- **Licença CC BY-NC-SA 4.0** (ambos): uso acadêmico ok, comercial não.
+  - Nunca versionar imagens ou artefatos derivados delas (bancos de memória, embeddings) no Git.
+  - Citar os papers dos datasets na monografia.
+- **Critérios de seleção das categorias** (definidos após a análise exploratória, 3 a 4 categorias):
+  dificuldades variadas (objeto e textura), e ao menos um cenário do MVTec AD 2 para o teste de iluminação.
+
+## Método base: AnomalyDINO
+
+Damm et al., WACV 2025 (arXiv:2405.14529). Repositório oficial: `dammsi/AnomalyDINO` (Apache-2.0).
+Conferir os detalhes abaixo no código oficial antes de implementar.
+
+- **Backbone:** DINOv2 ViT-S/14 **congelado**. Nada é treinado.
+- **Banco de memória:** os embeddings de todos os patches das N imagens normais de referência.
+- **Score por patch:** distância de cosseno ao vizinho mais próximo no banco (kNN com k = 1, exato). Nos
+  experimentos o kNN é feito em PyTorch, não em FAISS, por conflito de OpenMP no macOS (ver D003 em
+  `docs/decisoes.md`). O FAISS volta a ser avaliado no serving.
+- **Score da imagem:** média do 1% de patches com maior distância.
+- **Opções:** máscara de primeiro plano via PCA (útil em objetos; falha em texturas e close-ups) e aumento
+  por rotação das referências (pode mascarar defeitos de rotação).
+- **Alvo de reprodução** (paper, MVTec AD, AUROC de imagem, N = 1/2/4/8/16):
+  96,6 / 96,9 / 97,7 / 98,2 / 98,4.
+- **Limitação conhecida:** falha em anomalias lógicas (ex.: troca de fios em `cable`).
+
+## Protocolo experimental (regras que não podem ser quebradas)
+
+- **Sem vazamento:** imagens com defeito servem **apenas para avaliação**. Nunca usá-las para montar o
+  banco, calibrar o limiar ou escolher hiperparâmetros.
+- **Leave-one-out na calibração:** as N imagens de calibração formam o próprio banco, então o score de cada
+  uma deve ser calculado com ela (e suas rotações, se houver aumento) **fora** do banco. N = 1 não permite
+  LOO; tratar como caso especial e documentar.
+- **Muitos sorteios:** para cada N, repetir com várias amostras aleatórias das imagens normais de treino
+  (dezenas de seeds) e reportar média e dispersão. Um único sorteio não vale como resultado.
+- **Estimar a taxa de falso alarme (FAR)** com imagens normais **não sorteadas** do treino, além das
+  normais do teste. Estimar a taxa de defeitos não detectados com as imagens defeituosas do teste.
+- **Grade de N:** 1, 2, 5, 10, 20 (pergunta de pesquisa) + 4, 8, 16 (comparação com a literatura).
+- **Regras de limiar a comparar** (só com imagens normais):
+  - Máximo dos scores normais (LOO).
+  - Média + 3σ: baseline oficial do MVTec AD 2, que falha no PatchCore.
+  - Quantil / conformal. Limite teórico: o menor FAR garantido é cerca de 1/(N+1).
+  - EVT, opcional.
+- **Métricas:** FAR e taxa de defeitos não detectados no ponto de operação são as principais. AUROC
+  serve só para comparar com a literatura. Mostrar a curva FAR × defeitos não detectados por N.
+- **Reprodutibilidade:** seeds fixas, configurações em arquivo, resultados salvos com a configuração que
+  os gerou. MLflow para rastrear experimentos e versionar artefatos do cadastro.
+
+## Arquitetura de produção (Estágios 4 e 5)
+
+- **Cadastro de produto:** imagens normais → validação (resolução, desfoque, duplicatas) → embeddings →
+  banco de memória → calibração do limiar → avaliação com critério mínimo → registro versionado.
+- **Decisão com dois limiares:** abaixo do limiar baixo = OK; entre os dois = revisão humana (com mapa de
+  calor); acima do alto = defeito. As decisões da revisão humana viram rótulos para recalibrar.
+- **Serving:** API em container, fila e workers horizontais, FAISS, banco por produto carregado sob
+  demanda. Testes de carga: throughput, latência p95/p99, memória por produto.
+- **Monitoramento:** distribuição dos scores de imagens normais e taxa de alarmes por produto, drift nos
+  embeddings (ex.: PCA + teste de duas amostras), métricas operacionais. Validar com a mudança de
+  iluminação do MVTec AD 2.
+
+## Ambiente
+
+- Roda localmente no Mac do Gabriel (Apple Silicon). Selecionar device na ordem `mps` → `cpu`, com
+  fallback, sem assumir CUDA.
+- Fixar versões das dependências. Não baixar datasets de espelhos (Kaggle/Hugging Face): usar os oficiais.
+
+## Convenções
+
+- Código, nomes de arquivos e commits em inglês; documentação, relatórios e monografia em português.
+- Código preciso e enxuto: nada de código desnecessário, seguir boas práticas, sem abstrações
+  prematuras. Testes para as partes críticas (scores, LOO, calibração, métricas).
+- **Registrar em `docs/decisoes.md`** todo problema técnico encontrado e toda decisão de engenharia
+  (problema, opções, decisão, consequência, onde entra na monografia), no momento em que acontece.
+  É fonte da Metodologia e da Discussão sobre atritos entre benchmark e produção.
+- Monografia em LaTeX, no template do curso (abnTeX2/ABNT), quando chegar a fase de escrita.
