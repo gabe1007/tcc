@@ -47,10 +47,11 @@ O Estágio 5 é o mais apertado: manter serving e monitoramento enxutos.
 ## Próximos passos (Estágio 2)
 
 1. ~~**Estruturar o repositório**~~ (feito em 17/10/2026).
-2. **Análise exploratória:** imagens por categoria e split, tipos de defeito, resolução, exemplos visuais,
-   objetos vs. texturas. O resultado embasa a escolha das categorias e vira material da apresentação.
+2. ~~**Análise exploratória**~~ (feita em 24/10/2026): `notebooks/01_dataset_overview`, `02_defects` e
+   `03_normal_variability`, cada um com um resumo no fim. Figuras em `outputs/eda/`.
 3. **Reproduzir o AnomalyDINO em `bottle`** com N = 1, 2, 4, 8, 16 e comparar com o paper.
-4. **Propor as categorias** com base na análise (ver critérios abaixo).
+4. ~~**Propor as categorias**~~ (25/10/2026): `bottle` e `screw` + um cenário do MVTec AD 2; confirmar após
+   a reprodução (ver D005).
 
 ## Dados
 
@@ -62,8 +63,9 @@ O Estágio 5 é o mais apertado: manter serving e monitoramento enxutos.
 - **Licença CC BY-NC-SA 4.0** (ambos): uso acadêmico ok, comercial não.
   - Nunca versionar imagens ou artefatos derivados delas (bancos de memória, embeddings) no Git.
   - Citar os papers dos datasets na monografia.
-- **Critérios de seleção das categorias** (definidos após a análise exploratória, 3 a 4 categorias):
-  dificuldades variadas (objeto e textura), e ao menos um cenário do MVTec AD 2 para o teste de iluminação.
+- **Categorias (provisórias até a reprodução, ver D005):** `bottle` (objeto alinhado, fácil, controle) e
+  `screw` (objeto difícil: defeitos pequenos, gira) do MVTec AD, mais um cenário do MVTec AD 2 (`vial` ou
+  `fruit_jelly`) para iluminação. Sem textura, por decisão do Gabriel: declarar como limitação.
 
 ## Método base: AnomalyDINO
 

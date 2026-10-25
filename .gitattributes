@@ -1,0 +1,4 @@
+# Strip notebook outputs on commit: they may embed dataset images (CC BY-NC-SA 4.0).
+# Requires the local filter: uv run nbstripout --install
+*.ipynb filter=nbstripout
+*.ipynb diff=ipynb

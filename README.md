@@ -24,9 +24,13 @@ docs/        pesquisa bibliográfica e, depois, a monografia
 Requer [uv](https://docs.astral.sh/uv/). As versões ficam fixadas em `uv.lock`.
 
 ```bash
-uv sync           # cria .venv com Python 3.12 e as dependências
-uv run pytest     # testes
+uv sync                     # cria .venv com Python 3.12 e as dependências
+uv run nbstripout --install  # apaga as saídas dos notebooks no commit (uma vez por clone)
+uv run pytest               # testes
 ```
+
+Os notebooks vão para o Git sem saídas, porque elas podem conter imagens do dataset. As figuras ficam em
+`outputs/eda/` (fora do Git); para ver as saídas, rode o notebook.
 
 Device: `mps` (Apple Silicon) com fallback para `cpu`.
 

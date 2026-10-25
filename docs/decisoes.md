@@ -65,3 +65,51 @@ paralelas do sklearn.
 
 **Monografia:** Metodologia (implementação do método base); Discussão (atritos de produção: conflito
 de dependências nativas em Apple Silicon).
+
+## D004 — Notebooks versionados sem saídas (nbstripout) (24/10/2026)
+
+**Problema:** um `.ipynb` guarda as figuras dentro do próprio arquivo. O notebook `02_defects` mostra
+imagens do MVTec AD, e commitá-lo com as saídas versionaria imagens do dataset (CC BY-NC-SA 4.0), o que a
+D002 proíbe.
+
+**Opções:** (a) limpar as saídas à mão antes de cada commit: depende de lembrar, e um esquecimento vaza
+imagens para o histórico; (b) `nbstripout` só nos notebooks com imagens: exige lembrar de incluir cada
+notebook novo; (c) `nbstripout` em todos os notebooks.
+
+**Decisão:** (c). Um filtro do Git (`.gitattributes`) apaga as saídas no momento do commit; a cópia local
+continua com elas. As figuras que vão para a apresentação e a monografia são salvas em `outputs/eda/`.
+
+**Consequência:** no Git, os notebooks aparecem sem tabelas e gráficos; para vê-los, é preciso executar.
+O filtro precisa ser ativado uma vez por clone (`uv run nbstripout --install`, no README). Sem isso, o
+Git não aplica o filtro e as saídas voltariam a ser commitadas.
+
+**Monografia:** Metodologia (dados e licença; reprodutibilidade).
+
+## D005 — Categorias do estudo: `bottle` e `screw` + um cenário do MVTec AD 2, sem textura (25/10/2026)
+
+**Contexto:** a análise exploratória (notebooks 01 a 03) levantou critérios para escolher as categorias do
+MVTec AD: tamanho do holdout normal (precisão do FAR), número de defeitos (precisão da taxa de defeitos
+não detectados), defeitos que o detector não vê por natureza (anomalias lógicas), diluição dos defeitos
+na grade de patches e variação das peças normais (rotação).
+
+**Opções descartadas:**
+- `toothbrush`: holdout de 52 normais com N = 20 (degrau de 1,9% no FAR) e só 30 defeitos.
+- `cable`: o `cable_swap` é uma anomalia lógica que o AnomalyDINO não detecta (AUROC no acaso, segundo o
+  paper). Os defeitos não detectados viriam do detector, não do limiar, e confundiriam o estudo.
+- Uma textura (`carpet` ou `leather` eram as candidatas): o Gabriel optou por não incluir.
+
+**Decisão:**
+- `bottle`: objeto alinhado, defeitos grandes, 0% diluídos. É o controle fácil e a categoria da reprodução.
+- `screw`: objeto difícil. Tem os menores defeitos do dataset (área mediana de 0,3% da imagem), gira em
+  qualquer ângulo (correlação média entre normais de 0,31), holdout de 341 e 119 defeitos.
+- Um cenário do MVTec AD 2 (`vial` ou `fruit_jelly`, os menores downloads) para a mudança de iluminação.
+
+A escolha é provisória até a reprodução: se o AUROC de `screw` sair perto de 100%, ele deixa de servir
+como caso difícil e a escolha é revista.
+
+**Consequência:** os resultados não cobrem texturas. Isso entra como limitação: a generalização das regras
+de limiar para texturas não é avaliada. O contraste `bottle` × `screw` permite mostrar como a variação das
+peças normais afeta o N necessário.
+
+**Monografia:** Metodologia (seleção das categorias, com as figuras e tabelas dos notebooks 01 a 03);
+Limitações (sem texturas).
