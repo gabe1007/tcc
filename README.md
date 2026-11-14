@@ -26,7 +26,8 @@ Requer [uv](https://docs.astral.sh/uv/). As versões ficam fixadas em `uv.lock`.
 ```bash
 uv sync                     # cria .venv com Python 3.12 e as dependências
 uv run nbstripout --install  # apaga as saídas dos notebooks no commit (uma vez por clone)
-uv run pytest               # testes
+uv run pytest               # testes rápidos (sem modelo)
+uv run pytest -m slow       # regressão da reprodução em bottle (carrega o DINOv2, ~15 s)
 ```
 
 Os notebooks vão para o Git sem saídas, porque elas podem conter imagens do dataset. As figuras ficam em

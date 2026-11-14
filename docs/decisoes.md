@@ -176,3 +176,30 @@ passam a gravar também `git_dirty`, e as execuções que vão para a monografia
 commitado.
 
 **Monografia:** Metodologia (método base e reprodução); Resultados (tabela de reprodução).
+
+## D008 — Testes verificados por injeção de bugs (14/11/2026)
+
+**Problema:** os testes passavam, mas não se sabia se pegariam um erro. Para medir, 23 bugs foram
+injetados um por vez numa cópia do código (teste de mutação feito à mão). Em `scoring.py` e `data.py`,
+12 de 12 foram detectados. Em `features.py`, só 1 de 11: imagem em BGR, falta da normalização do ImageNet,
+redimensionamento bilinear, rotação com sinal invertido ou borda preta e máscara sem inversão de sinal,
+sem dilatação ou com outro limiar passavam sem aviso. `reproduce.py` não tinha teste.
+
+**Opções:** (a) confiar só na reprodução ter batido com o paper: valida o código de hoje, mas não avisa
+se uma mudança futura quebrar o pré-processamento, e conferir custa 40 min; (b) testes unitários de
+comportamento; (c) teste de regressão da cadeia inteira.
+
+**Decisão:** (b) e (c).
+- `tests/test_features.py`: leitura em RGB e em tons de cinza, normalização, interpolação bicúbica,
+  recorte nas duas dimensões, sentido e borda da rotação, ordem das imagens entre lotes (com um modelo
+  falso no lugar do DINOv2) e a máscara (os dois sinais do PCA, dilatação, fechamento e limiar).
+- `tests/test_reproduce.py`: `bottle` com N = 1 e seeds 0 e 1, comparando o AUROC e seis scores com a
+  execução `20261025-160652`. Marcado como `slow` (carrega o DINOv2, ~15 s) e fora da execução padrão:
+  `uv run pytest -m slow`.
+
+**Consequência:** 28 bugs injetados (os 23 mais 5 novos em `features.py` e `reproduce.py`), 28 detectados.
+Lacuna conhecida: o zeramento do fundo pela máscara em `reproduce.py` não é coberto, porque `bottle` não
+usa máscara. A regressão compara com valores obtidos no MPS; em CPU a tolerância (0,001 no score) pode
+precisar de ajuste. O código do Estágio 3 (LOO, calibração, métricas) deve passar pela mesma verificação.
+
+**Monografia:** Metodologia (reprodutibilidade e verificação do código).

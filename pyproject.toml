@@ -22,6 +22,8 @@ build-backend = "hatchling.build"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+addopts = "-m 'not slow'"
+markers = ["slow: loads DINOv2 and the dataset (run with -m slow)"]
 
 [dependency-groups]
 dev = [
