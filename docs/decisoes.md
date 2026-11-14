@@ -177,6 +177,49 @@ commitado.
 
 **Monografia:** Metodologia (método base e reprodução); Resultados (tabela de reprodução).
 
+## D007 — Distâncias por par de imagens em vez de um banco por sorteio (14/11/2026)
+
+**Problema:** o Estágio 3 precisa de scores para muitas combinações de N e sorteio: as N imagens de
+calibração (em LOO), as normais não sorteadas do treino e todo o teste, com 50 seeds × 8 valores de N
+em `bottle` e `screw`. Montar um banco e rodar o kNN para cada combinação, como na reprodução, custaria
+cerca de 18 vezes o volume da reprodução (estimativa de 12 h no Mac).
+
+**Opções:**
+- (a) Um banco e uma busca por combinação: simples, mas lento, e qualquer regra nova exigiria rodar
+  tudo de novo.
+- (b) Menos seeds ou menos valores de N: viola o protocolo (dezenas de sorteios).
+- (c) Decompor a busca por imagem de referência.
+
+**Decisão:** (c). A distância de um patch ao banco é a menor distância a qualquer patch do banco, e o
+banco é a união das referências (cada uma com as suas 8 rotações). Logo
+`d(patch, banco de S) = min sobre r ∈ S de d(patch, r)`. Calcula-se uma vez, para cada imagem de
+consulta e cada imagem de treino, a distância de cada patch da consulta ao patch mais próximo daquela
+referência (`pairwise_patch_distances` em `src/tcc/scoring.py`). Depois, qualquer banco é um `min`
+sobre N colunas (`subset_distances`), e o LOO é deixar de fora a coluna da própria imagem, o que tira
+junto todas as rotações dela. Tensores: consulta × referência × patch, em float32, cerca de 0,6 GB em
+`bottle` e 1,4 GB em `screw`. As features das referências são extraídas uma a uma (gerador), então só
+uma referência com as suas rotações fica na memória.
+
+**Verificação:**
+- Testes (`tests/test_scoring.py`): o `min` sobre um subconjunto é igual à busca no banco montado com
+  esse subconjunto (com rotações e fatiamento), e deixar uma referência de fora remove todas as suas
+  vistas.
+- Dados reais: o protocolo do paper (mesmas referências, seeds 0 a 2, N = 1 a 16) passado pelo caminho
+  novo e comparado imagem por imagem com a reprodução de 25/10 (`outputs/reproduction/20261025-160652`).
+  `bottle`: 1.245 scores, diferença máxima de 1,2 × 10⁻⁷. `screw` (com máscara): 2.400 scores, diferença
+  máxima de 6,0 × 10⁻⁸. As diferenças são do arredondamento de float32, e o AUROC é idêntico em todos
+  os N e seeds.
+
+**Consequência:** o resultado é exato, não uma aproximação. O custo passa para um cálculo único por
+categoria: cerca de 14 ms por par de imagens no MPS a 672 px, o que dá cerca de 15 min em `bottle`
+(292 consultas × 209 referências) e 40 min em `screw` (480 × 320), mais a extração das features. Esse
+resultado fica em cache em `outputs/` (fora do Git, por ser derivado das imagens; D002). Os sorteios e
+as regras de limiar rodam depois em minutos, e uma regra nova não exige uma nova busca. O truque só vale
+para k = 1 e para um banco que é a união de referências inteiras. Um banco com subamostragem de patches
+(*coreset*, como no PatchCore) quebraria a decomposição.
+
+**Monografia:** Metodologia (desenho experimental e custo computacional).
+
 ## D008 — Testes verificados por injeção de bugs (14/11/2026)
 
 **Problema:** os testes passavam, mas não se sabia se pegariam um erro. Para medir, 23 bugs foram

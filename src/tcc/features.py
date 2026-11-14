@@ -23,10 +23,16 @@ IMAGENET_STD = (0.229, 0.224, 0.225)
 
 
 def select_device() -> torch.device:
+    """
+    MPS (Apple Silicon GPU) when available, CPU otherwise.
+    """
     return torch.device("mps" if torch.backends.mps.is_available() else "cpu")
 
 
 def load_model(name: str, device: torch.device) -> torch.nn.Module:
+    """
+    Frozen DINOv2 backbone from the pinned commit, in eval mode on device.
+    """
     model = torch.hub.load(DINOV2_REPO, name, trust_repo=True)
     return model.eval().to(device)
 
@@ -58,6 +64,9 @@ def rotate(image: np.ndarray, angle: float) -> np.ndarray:
 
 
 def make_transform(resolution: int) -> transforms.Compose:
+    """
+    Smaller edge resized to `resolution` (bicubic), ImageNet normalization.
+    """
     transform = transforms.Compose([
             transforms.Resize(
                 resolution,
