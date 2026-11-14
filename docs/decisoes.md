@@ -113,3 +113,66 @@ peças normais afeta o N necessário.
 
 **Monografia:** Metodologia (seleção das categorias, com as figuras e tabelas dos notebooks 01 a 03);
 Limitações (sem texturas).
+
+## D006 — Implementação e reprodução do AnomalyDINO (25/10/2026)
+
+**Contexto:** antes de implementar, o código oficial (`dammsi/AnomalyDINO`, commit `b9d1c26`, dez/2025) foi
+lido por inteiro e a configuração dos números-alvo foi conferida no paper (arXiv:2405.14529v3, Tabelas 2
+e 6). Os números de destaque (96,6 / 96,9 / 97,7 / 98,2 / 98,4) são do AnomalyDINO-S a **672 px**, com o
+pré-processamento "agnostic". O script oficial usa 448 px por padrão.
+
+**O que o código oficial faz (e a nossa implementação copia):**
+- Lê a imagem em RGB (tons de cinza viram 3 canais iguais), redimensiona o lado menor (bicúbico, com
+  antialias), normaliza com a média e o desvio do ImageNet e recorta para múltiplo de 14. No MVTec AD não
+  há recorte: as imagens são quadradas, e 448 e 672 são múltiplos de 14.
+- Features: última camada do DINOv2 ViT-S/14, um vetor de 384 números por patch.
+- kNN com k = 1 e distância de cosseno; score da imagem = média do top 1% de patches.
+- "Agnostic": cada referência é aumentada com 8 rotações (0° a 315°, de 45° em 45°, borda espelhada),
+  em **todas** as categorias.
+- Máscara de fundo por PCA só em `capsule`, `hazelnut`, `pill`, `screw` e `toothbrush`, e só nas imagens
+  de teste; os patches de fundo recebem distância 0.
+- Referências **não sorteadas**: a seed s usa o s-ésimo bloco de N imagens de `train/good` em ordem
+  alfabética. São 3 seeds.
+
+**Decisões:**
+- **Mesma configuração do paper na reprodução** (672 px, agnostic, mesma escolha de referências). O
+  sorteio aleatório com dezenas de seeds fica para o Estágio 3; ali está a contribuição do TCC.
+- **OpenCV (`opencv-python-headless`)** para a rotação e a limpeza da máscara, as mesmas funções do
+  código oficial. Com outra biblioteca, a borda da imagem girada sairia diferente. Ao contrário do FAISS
+  (D003), ele não traz uma `libomp` própria e conviveu com torch, MPS e scikit-learn.
+- **DINOv2 fixado no commit `7764ea0`** (jun/2026) do `facebookresearch/dinov2`. Sem isso, o
+  `torch.hub` baixa a versão mais recente do repositório, e a reprodução poderia mudar sozinha.
+- **PCA da máscara com `random_state=0`.** O código oficial usa PCA randomizado sem semente, o que deixa
+  a máscara não determinística. É a única mudança em relação ao código oficial.
+- **Features extraídas uma vez por categoria.** As features das imagens de teste não dependem de N nem da
+  seed, então são reaproveitadas em todas as combinações (só em memória, nada salvo em disco).
+- **MLflow adiado para o Estágio 3.** Na reprodução, cada execução grava em
+  `outputs/reproduction/<data-hora>/` a config, os scores por imagem, o AUROC e os metadados (commit do
+  repositório, commit do DINOv2, versão do torch, device).
+
+**Consequência:** a reprodução bateu com o paper. AUROC de imagem (%), média das 15 categorias, média ±
+desvio entre as 3 seeds:
+
+| N | 1 | 2 | 4 | 8 | 16 |
+|---|---|---|---|---|---|
+| Paper (Tabela 2) | 96,6 ± 0,4 | 96,9 ± 0,7 | 97,7 ± 0,2 | 98,2 ± 0,2 | 98,4 ± 0,1 |
+| Nossa reprodução | 96,6 ± 0,5 | 96,8 ± 0,8 | 97,6 ± 0,3 | 98,1 ± 0,2 | 98,3 ± 0,1 |
+
+Por categoria (Tabela 6), 13 de 15 batem a ±0,2 ponto em todos os N, incluindo `bottle` (idêntico). As
+exceções são duas categorias com máscara, sempre um pouco abaixo do paper: `pill` (−0,2 a −0,5) e
+`screw` (−0,5 a −0,9; nossa: 92,7 / 93,0 / 91,8 / 92,6 / 93,9; paper: 93,2 / 93,5 / 92,7 / 93,5 / 94,7).
+A diferença fica dentro de cerca de 1 desvio do paper, exceto no `screw` com N = 1 (−0,5 com desvio de
+0,3). A causa não foi investigada. Candidatas: a semente fixa do PCA da máscara, diferenças numéricas
+entre MPS e CUDA, ou a inferência em lote. Como `screw` é uma das categorias do estudo (D005), vale uma
+verificação curta antes do Estágio 3.
+
+Tempo: 40 min para as 15 categorias no M4 Pro (13 min só no `cable`, por causa do modo de baixo consumo
+da bateria; nas demais, de 1 a 2,6 min cada). A extração roda a 79 ms por imagem a 672 px no MPS; o tempo
+publicado (60 ms a 448 px numa A40) não vale para o Mac. Execução: `outputs/reproduction/20261025-160652/`.
+
+Falha encontrada: os metadados dessa execução gravaram o commit `24caa3d`, mas o código da reprodução
+ainda não estava commitado. O commit não contém o código que gerou os números. Corrigido: os metadados
+passam a gravar também `git_dirty`, e as execuções que vão para a monografia devem rodar com o código
+commitado.
+
+**Monografia:** Metodologia (método base e reprodução); Resultados (tabela de reprodução).

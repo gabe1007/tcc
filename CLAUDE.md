@@ -49,7 +49,9 @@ O Estágio 5 é o mais apertado: manter serving e monitoramento enxutos.
 1. ~~**Estruturar o repositório**~~ (feito em 17/10/2026).
 2. ~~**Análise exploratória**~~ (feita em 24/10/2026): `notebooks/01_dataset_overview`, `02_defects` e
    `03_normal_variability`, cada um com um resumo no fim. Figuras em `outputs/eda/`.
-3. **Reproduzir o AnomalyDINO em `bottle`** com N = 1, 2, 4, 8, 16 e comparar com o paper.
+3. ~~**Reproduzir o AnomalyDINO**~~ (25/10/2026): nas 15 categorias, média 96,6 / 96,8 / 97,6 / 98,1 /
+   98,3 contra 96,6 / 96,9 / 97,7 / 98,2 / 98,4 do paper. `screw` e `pill` ficam um pouco abaixo (ver
+   D006). Código em `src/tcc/` (`features.py`, `scoring.py`, `reproduce.py`), config em `configs/`.
 4. ~~**Propor as categorias**~~ (25/10/2026): `bottle` e `screw` + um cenário do MVTec AD 2; confirmar após
    a reprodução (ver D005).
 
