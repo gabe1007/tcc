@@ -7,7 +7,9 @@ import torch.nn.functional as F
 
 
 def build_memory_bank(features: torch.Tensor) -> torch.Tensor:
-    """All reference patches as L2-normalized rows: (n_patches_total, dim)."""
+    """
+    All reference patches as L2-normalized rows: (n_patches_total, dim).
+    """
     return F.normalize(features.reshape(-1, features.shape[-1]), dim=1)
 
 

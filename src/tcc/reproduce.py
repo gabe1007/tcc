@@ -47,7 +47,9 @@ def applies_to(setting, category: str) -> bool:
 
 
 def reference_features(model, paths, rotation: bool, resolution: int):
-    """Features of each reference image and its rotations, keyed by path."""
+    """
+    Features of each reference image and its rotations, keyed by path.
+    """
     features = {}
     for path in paths:
         image = load_image(path)
@@ -59,6 +61,12 @@ def reference_features(model, paths, rotation: bool, resolution: int):
 
 
 def score_category(model, category: str, index: pd.DataFrame, config: dict):
+    """
+    Score of each test image for every shot and seed of one category.
+
+    Test and reference features are extracted once and reused across shots
+    and seeds. Returns one record per (shot, seed, test image).
+    """
     device = next(model.parameters()).device
     resolution = config["resolution"]
     rows = index[index["category"] == category]
@@ -112,6 +120,9 @@ def score_category(model, category: str, index: pd.DataFrame, config: dict):
 
 
 def git(*args: str) -> str:
+    """
+    Output of a git command run at the repository root.
+    """
     result = subprocess.run(
         ["git", *args], capture_output=True, text=True, cwd=REPO_ROOT
     )
@@ -119,6 +130,9 @@ def git(*args: str) -> str:
 
 
 def main():
+    """
+    Run the configured categories and save scores, AUROC and metadata.
+    """
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("config", type=Path)
     parser.add_argument("--categories", nargs="+")
