@@ -432,3 +432,84 @@ com defeitos ou com todo o treino, AUROC invertido, N = 1 com limiar, entre outr
   que os blocos fixos do paper.
 
 **Monografia:** Metodologia (desenho experimental, sorteios, métricas; rastreamento de experimentos).
+
+## D012 — Apresentação dos resultados e curva FAR × defeitos não detectados (15/11/2026)
+
+**Contexto:** notebooks de resultados do Estágio 3 sobre a execução `20261115-164716` (D011).
+
+**Decisões:**
+- **Dois notebooks curtos:** `04_calibration_rules` (limite teórico, tabelas por regra, FAR contra o
+  limite, dispersão entre cadastros) e `05_far_miss_curve` (AUROC, curva, custo da calibração, tipos de
+  defeito). O código compartilhado (curva, estilo, cores) fica em `src/tcc/results.py`, com testes. Os
+  notebooks só leem os CSVs da execução.
+- **Curva FAR × defeitos não detectados com o limiar ideal:** para cada FAR f, o menor limiar com no
+  máximo ⌊f·n⌋ normais acima dele (`miss_at_far`). A curva de cada N é a média das curvas dos 500
+  sorteios, com as normais não sorteadas e os defeitos do teste, sem as imagens de calibração. Esse
+  limiar olha os defeitos, então **é só avaliação**: é a referência contra a qual as regras, que nunca
+  veem defeitos, são medidas. A diferença entre a regra e a curva, na mesma FAR, é o "custo de calibrar
+  sem defeitos". Ela inclui também a variação do limiar entre cadastros.
+- **Comparar N pela curva, não pela taxa de defeitos não detectados de uma regra.** Cada regra escolhe
+  um ponto de operação diferente para cada N (o máximo persegue cerca de 1/(N + 1)), e comparar só a taxa
+  mistura a melhora do detector com o deslocamento do ponto de operação.
+- **Figuras** em `outputs/figures/` (`04_far_vs_bound.png`, `04_spread_max_rule.png`,
+  `05_far_miss_curve.png`), com rótulos em português. Cores da paleta de referência validadas para
+  daltonismo: três cores categóricas para as regras, sempre com marcador próprio e legenda, e uma rampa
+  de azul para N. A rampa de 8 tons falhou na separação entre passos, então a curva mostra só os N da
+  pergunta de pesquisa (1, 2, 5, 10, 20), e os demais ficam nas tabelas.
+
+**Verificação:** `tests/test_results.py`, com a curva num exemplo calculado à mão, a FAR nunca acima do
+alvo (com empates e com o erro de float de 0,29 × 100) e a média entre sorteios sem as imagens de
+calibração. Injeção de bugs: 6. Na primeira rodada, 5 foram detectados. O que passou (normais do teste
+fora da curva) mostrou um exemplo em que elas não definiam o limiar. O exemplo foi corrigido, e agora
+são 6 de 6. Incidente: uma mutação ficou gravada no arquivo porque a restauração usou `git checkout`
+num arquivo ainda fora do Git. Foi revertida e conferida, e a injeção de bugs passou a restaurar sempre
+a partir de uma cópia em memória.
+
+**Achados novos:**
+- **Mais imagens melhoram o detector**, embora a regra do máximo não mostre isso: em `screw`, com o
+  limiar ideal e FAR de 5%, os defeitos não detectados caem de 32,4% (N = 1) para 16,1% (N = 20).
+- **Custo de calibrar sem defeitos em `screw`:** 8,5 a 14,7 pontos no máximo, 3,2 a 9,4 na conformal
+  (o menor, em N = 20, com o segundo maior score) e 6,3 a 28,7 na média + 3σ. Em `bottle`, até 1 ponto.
+- **As falhas de `screw` se concentram em `manipulated_front` (52–61% não detectados com o máximo) e
+  `thread_side` (27–35%)**, que são deformações de forma. Não é a escala do patch: a 672 px os defeitos
+  de `screw` não ficam diluídos (notebook 02). Hipótese: o aumento por rotação (preset "agnostic") faz
+  uma ponta deformada parecer uma parte normal vista de outro ângulo. Testada e refutada no D013.
+
+**Monografia:** Resultados (tabelas, as três figuras, tipos de defeito); Discussão (custo da calibração,
+comparação justa entre N, limite do detector em `screw`).
+
+## D013 — Ablação da rotação em `screw`: hipótese refutada (15/11/2026)
+
+**Problema:** `manipulated_front` (ponta deformada) é o defeito que mais passa em `screw` (D012).
+Hipótese: o aumento por rotação das referências esconde o defeito. O CLAUDE.md já alertava que a
+rotação pode mascarar defeitos de rotação.
+
+**Teste:** o mesmo experimento em `screw` sem rotar as referências
+(`configs/fewshot_screw_norotation.yaml`): tabela nova em `outputs/distances/vits14_672_norotation`
+(5,0 min) e experimento `outputs/fewshot/20261115-171240` (500 seeds). Modelo, resolução, máscara,
+sorteios e regras iguais aos do D011, então a rotação é a única diferença. Comparação na mesma FAR (5%),
+com o limiar de cada sorteio fixado só pelas normais (`miss_at_far`). Análise no notebook
+`06_rotation_ablation`. As duas execuções rodaram com mudanças não commitadas (os notebooks e o
+`results.py` da parte 5, e esta config), mas o código que gera as tabelas e o experimento
+(`distances.py`, `fewshot.py`) é o do commit `1a62906`.
+
+**Resultado:** refutada.
+- Sem rotação, `manipulated_front` passa **mais**: 62,8% contra 52,4% (N = 20) e 73,2% contra 57,0%
+  (N = 10). O score médio dele fica 1,22 vez o das normais sem rotação e 1,26 vez com rotação. A rotação
+  não reduz a separação.
+- **Todos os tipos pioram**, e o total de defeitos não detectados com FAR de 5% sobe de 16% para 33%
+  (N = 20) e de 32% para 84% (N = 1). AUROC: de 95,0 para 90,0 (N = 20) e de 90,2 para 63,5 (N = 1).
+- Causa: sem rotação, um parafuso **normal** em outro ângulo não encontra vizinho no banco (o score
+  médio das normais sobe de 0,11 para 0,15). Isso confirma a análise exploratória (o parafuso aparece
+  em qualquer ângulo, notebook 03).
+
+**Consequência:** a rotação fica, e é indispensável para objetos que giram. O alerta de que ela
+mascararia defeitos não se confirmou para nenhum tipo de defeito de `screw`. A dificuldade do
+`manipulated_front` tem outra causa, que fica em aberto: a ponta deformada muda pouco os embeddings do
+DINOv2 (score 26% acima das normais, contra 96% em `scratch_neck`). Próximo passo possível: mapas de
+calor desses exemplos. Para o cadastro (Estágio 4): a rotação das referências deve ser configurada por
+produto, ligada para peças que giram. Isso pode virar uma checagem do cadastro, com a variação de
+orientação medida nas próprias imagens normais.
+
+**Monografia:** Resultados (ablação); Discussão (a rotação como requisito de peças que giram; uma
+hipótese testada e descartada; limite do detector em deformações de forma).

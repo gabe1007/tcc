@@ -1,0 +1,111 @@
+"""Summaries and figure style of the few-shot experiment (notebooks 04, 05).
+
+The FAR x miss curve answers "with the best threshold for a given false
+alarm rate, how many defects would pass?". Picking that threshold uses the
+defective images, so the curve is for evaluation only: it is the reference
+against which the calibration rules, which never see defects, are measured.
+"""
+
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+
+from tcc.reproduce import REPO_ROOT
+
+RUNS_DIR = REPO_ROOT / "outputs" / "fewshot"
+FIGURES_DIR = REPO_ROOT / "outputs" / "figures"
+
+# Labels in Portuguese: the figures go to the monograph
+RULE_LABELS = {
+    "max": "Máximo",
+    "mean_std": "Média + 3σ",
+    "conformal": "Conformal (α = 0,1)",
+}
+# Categorical slots 1-3 of the dataviz reference palette (validated
+# all-pairs for color vision deficiency), plus a marker per rule
+RULE_COLORS = {"max": "#2a78d6", "mean_std": "#eb6834", "conformal": "#1baf7a"}
+RULE_MARKERS = {"max": "o", "mean_std": "s", "conformal": "D"}
+# Ordinal blue ramp for N (validated: monotone, visible steps)
+SHOT_COLORS = {1: "#86b6ef", 2: "#3987e5", 5: "#256abf", 10: "#184f95",
+               20: "#0d366b"}
+INK = {"primary": "#0b0b0b", "secondary": "#52514e", "muted": "#898781",
+       "grid": "#e1e0d9", "axis": "#c3c2b7"}
+
+
+def set_style():
+    """
+    Thin lines, recessive grid and axes, text in ink colors.
+    """
+    plt.rcParams.update({
+        "figure.dpi": 110,
+        "savefig.dpi": 200,
+        "font.size": 10,
+        "axes.edgecolor": INK["axis"],
+        "axes.labelcolor": INK["secondary"],
+        "axes.titlecolor": INK["primary"],
+        "axes.titlesize": 11,
+        "axes.spines.top": False,
+        "axes.spines.right": False,
+        "axes.grid": True,
+        "grid.color": INK["grid"],
+        "grid.linewidth": 0.6,
+        "xtick.color": INK["muted"],
+        "ytick.color": INK["muted"],
+        "xtick.labelcolor": INK["secondary"],
+        "ytick.labelcolor": INK["secondary"],
+        "legend.frameon": False,
+        "lines.linewidth": 1.6,
+        "lines.markersize": 6,
+    })
+
+
+def miss_at_far(
+    normal_scores: np.ndarray, defect_scores: np.ndarray, far_grid: np.ndarray
+) -> np.ndarray:
+    """
+    Miss rate at the lowest threshold whose false alarm rate is at most
+    each value of far_grid (alarm: score strictly above the threshold).
+
+    With n normal scores, a rate f allows floor(f * n) alarms, so the
+    threshold is the (floor(f * n) + 1)-th largest normal score; any lower
+    threshold would raise one more alarm. Evaluation only: it looks at the
+    defects to pick the best threshold.
+    """
+    normal = np.sort(normal_scores)[::-1]
+    defect = np.sort(defect_scores)
+    # The tolerance keeps float error from losing one alarm, e.g.
+    # 0.29 * 100 = 28.999999999999996
+    allowed = np.floor(np.asarray(far_grid) * len(normal) + 1e-9).astype(int)
+    thresholds = np.where(
+        allowed < len(normal),
+        normal[np.minimum(allowed, len(normal) - 1)],
+        -np.inf,
+    )
+    return np.searchsorted(defect, thresholds, side="right") / len(defect)
+
+
+def mean_miss_curve(scores: pd.DataFrame, far_grid: np.ndarray) -> pd.DataFrame:
+    """
+    FAR x miss curve of each (category, N), averaged over the draws: for
+    every seed, the miss rate at each false alarm rate of far_grid, with the
+    normal images never drawn (train_heldout and test_good) and the
+    defective test images. Calibration images are left out.
+    """
+    frames = []
+    for (category, shot), draws in scores.groupby(["category", "shot"]):
+        curves = []
+        for _, draw in draws.groupby("seed"):
+            normal = draw["group"].isin(["train_heldout", "test_good"])
+            defect = draw["group"] == "test_defect"
+            curves.append(miss_at_far(
+                draw.loc[normal, "score"].to_numpy(),
+                draw.loc[defect, "score"].to_numpy(),
+                far_grid,
+            ))
+        frames.append(pd.DataFrame({
+            "category": category,
+            "shot": shot,
+            "far": far_grid,
+            "miss": np.mean(curves, axis=0),
+        }))
+    return pd.concat(frames, ignore_index=True)

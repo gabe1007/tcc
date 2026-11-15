@@ -1,0 +1,26 @@
+# Ablation of the rotation augmentation on screw (hypothesis of D012):
+# same as fewshot_calibration.yaml, but the references are not rotated.
+# The masking stays on, so the rotation is the only difference.
+
+model: dinov2_vits14
+resolution: 672
+
+# No rotation: every reference is the image alone
+rotation: []
+
+masking: [capsule, hazelnut, pill, screw, toothbrush]
+
+categories: [screw]
+
+distances_dir: outputs/distances/vits14_672_norotation
+
+shots: [1, 2, 4, 5, 8, 10, 16, 20]
+n_seeds: 500
+
+n_std: 3
+alpha: 0.1
+
+output_dir: outputs/fewshot
+
+mlflow_dir: outputs/mlflow
+mlflow_experiment: fewshot_calibration

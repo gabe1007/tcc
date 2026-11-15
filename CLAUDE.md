@@ -62,7 +62,10 @@ Feito em partes, cada uma com testes, injeção de bugs (D008) e registro no `do
 2. ~~Tabelas de distâncias de `bottle` e `screw`~~ (D009, `distances.py`, em `outputs/distances/`).
 3. ~~Calibração: LOO, regras e métricas~~ (D010, `calibration.py`).
 4. ~~Experimento com 500 seeds + MLflow~~ (D011, `fewshot.py`; resultados em `outputs/fewshot/20261115-164716`).
-5. Notebook de resultados (tabelas e curva FAR × defeitos não detectados por N).
+5. ~~Notebooks de resultados~~ (D012): `04_calibration_rules` e `05_far_miss_curve`; figuras em
+   `outputs/figures/`.
+6. ~~Ablação da rotação em `screw`~~ (D013, `06_rotation_ablation`): hipótese de que a rotação esconde
+   `manipulated_front` refutada; a rotação é indispensável em peças que giram.
 
 ## Dados
 
