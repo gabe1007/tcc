@@ -17,3 +17,19 @@ categories: [bottle, screw]
 # The directory name carries the detector setting: a new setting needs a
 # new directory, since existing tables are reused without recomputation.
 distances_dir: outputs/distances/vits14_672_agnostic
+
+# Experiment (D011). Research grid (1, 2, 5, 10, 20) plus the literature
+# grid (4, 8, 16). Draws are nested: seed s draws one permutation of
+# train/good, and N takes its first N images.
+shots: [1, 2, 4, 5, 8, 10, 16, 20]
+n_seeds: 500
+
+# Threshold rules (D010)
+n_std: 3
+alpha: 0.1
+
+output_dir: outputs/fewshot
+
+# MLflow: SQLite store and artifacts under outputs/ (out of Git, D002)
+mlflow_dir: outputs/mlflow
+mlflow_experiment: fewshot_calibration

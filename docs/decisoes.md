@@ -355,3 +355,53 @@ O teste foi estendido, e agora são 19 de 19.
 
 **Monografia:** Metodologia (calibração do limiar e LOO); Fundamentação (conformal e o limite
 1/(N + 1)); Discussão (garantia conservadora; N mínimo no cadastro; intercambiabilidade sob drift).
+
+## D011 — Desenho do experimento de calibração e rastreamento com MLflow (15/11/2026)
+
+**Contexto:** `src/tcc/fewshot.py` roda o experimento sobre as tabelas do D009, com a config
+`configs/fewshot_calibration.yaml`.
+
+**Decisões:**
+- **Sorteios aninhados:** cada seed sorteia uma permutação de `train/good`, e cada N usa as N primeiras
+  imagens dela. Imita um operador que acrescenta imagens ao cadastro, e a diferença entre dois N vem só
+  das imagens acrescentadas, não de um sorteio novo, o que deixa a curva por N menos ruidosa.
+  Alternativa descartada: um sorteio independente para cada N, que mistura o efeito de N com o acaso do
+  sorteio.
+- **Grade e repetições:** N = 1, 2, 4, 5, 8, 10, 16, 20 (pergunta de pesquisa e literatura) e 500 seeds
+  (0 a 499) por categoria. A primeira execução, com 50 seeds, mostrou a FAR da regra do máximo em
+  `screw` um pouco acima do limite teórico com N = 16 e 20 (5,1% contra 4,8%), dentro do erro
+  estatístico de 50 sorteios. Como a execução leva segundos, as seeds subiram para 500, para que o erro
+  estatístico fique bem abaixo das diferenças discutidas.
+- **Papel de cada imagem em cada sorteio:** `calibration` (sorteada; score LOO), `train_heldout` (normal
+  do treino não sorteada), `test_good` e `test_defect` (score com o banco do sorteio). As defeituosas só
+  medem: os limiares dependem só dos scores de calibração.
+- **Métricas por (categoria, N, seed, regra):** limiar, FAR em `train_heldout`, em `test_good` e nas
+  duas juntas, e taxa de defeitos não detectados. As FARs são reportadas separadas porque as normais do
+  treino e do teste podem não ter a mesma distribuição. Quando a regra conformal não tem limiar, a linha
+  fica com NaN, e o "não existe" aparece na tabela. N = 1 não tem linha de métricas (D010), mas tem
+  scores, que alimentam a curva FAR × defeitos não detectados.
+- **AUROC por sorteio** no teste, só para comparar com a literatura e com a reprodução (que usava
+  blocos fixos em vez de sorteios).
+- **Todos os scores são salvos** (cerca de 3,1 milhões de linhas nas duas categorias, em
+  `scores.csv.gz`, comprimido), não só as métricas. Uma regra nova ou a curva por limiar saem desse
+  arquivo, sem rodar de novo.
+- **Conferência da tabela:** o experimento recusa uma tabela calculada com outro modelo, resolução,
+  rotação ou máscara que a da config.
+- **MLflow 3.18.0** (fixado com `==`), adiado desde o D006. Uma execução vira um run: a config e o
+  commit como parâmetros, a média e o desvio entre seeds de FAR e taxa de defeitos não detectados por
+  (categoria, regra, N) e o AUROC médio como métricas, e a pasta da execução (CSVs, config,
+  metadados) como artefatos. O MLflow 3.18 grava por padrão num SQLite (`mlflow.db`) na pasta em que o
+  comando é executado. O banco e os artefatos foram fixados em `outputs/mlflow/`, fora do Git, porque os
+  artefatos incluem scores de imagens do dataset (D002). A pasta da execução continua sendo a fonte
+  primária, e o MLflow é o índice para comparar execuções.
+
+**Verificação:** `tests/test_fewshot.py` roda o experimento numa tabela sintética: sorteios aninhados e
+diferentes entre seeds, cada imagem uma vez por sorteio, só imagens de treino sorteadas, N = 1 sem
+limiar, métricas recalculadas a partir da tabela de scores, conformal sem limiar como NaN, AUROC com os
+defeitos como classe positiva, resumo do MLflow e recusa de tabela com outra configuração. Teste de
+vazamento: afastar muito as imagens defeituosas muda a taxa de defeitos não detectados, mas nenhum
+limiar nem nenhuma FAR. Injeção de bugs (D008): 17 bugs no `fewshot.py` (sorteios independentes ou
+iguais entre seeds, imagens de teste sorteadas, FAR medida nas imagens de calibração, limiar calculado
+com defeitos ou com todo o treino, AUROC invertido, N = 1 com limiar, entre outros), 17 detectados.
+
+**Monografia:** Metodologia (desenho experimental, sorteios, métricas; rastreamento de experimentos).
