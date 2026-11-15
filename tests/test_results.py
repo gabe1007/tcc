@@ -2,14 +2,26 @@
 Tests of the FAR x miss curve (tcc.results).
 
 The curve is built from hand-made scores whose best threshold for each
-false alarm rate can be worked out on paper.
+false alarm rate can be worked out on paper. The summaries built on it (by
+defect type, rule against the ideal threshold) and the check of the
+background mask against the ground truth use small worked examples too.
 """
 
+import cv2
 import numpy as np
 import pandas as pd
 import pytest
+import torch
+from sklearn.metrics import roc_auc_score
 
-from tcc.results import mean_miss_curve, miss_at_far
+from tcc.results import (
+    auroc,
+    by_defect_type,
+    defect_share_in_foreground,
+    mean_miss_curve,
+    miss_at_far,
+    rule_against_ideal,
+)
 
 NORMAL = np.arange(1.0, 11.0)  # 1..10
 DEFECT = np.array([5.5, 8.5, 20.0])
@@ -81,3 +93,128 @@ def test_mean_miss_curve_averages_draws_and_ignores_calibration():
     # FAR 0: threshold 1.0 (the test normal). Seed 0 misses its defect
     # (0.95), seed 1 catches it (2.0)
     assert curve["miss"].tolist() == [0.5]
+
+
+def test_auroc_matches_sklearn_with_ties():
+    """
+    The rank-based AUROC equals sklearn's on scores rounded to one decimal,
+    so that many defect scores tie with normal ones (a tie counts half).
+    """
+    rng = np.random.default_rng(0)
+    normal = np.round(rng.random(200), 1)
+    defect = np.round(rng.random(50) + 0.3, 1)
+    expected = roc_auc_score(
+        np.r_[np.zeros(200), np.ones(50)], np.r_[normal, defect]
+    )
+    assert auroc(normal, defect) == pytest.approx(expected)
+    assert auroc(np.array([1.0, 2.0]), np.array([3.0])) == 1.0
+    assert auroc(np.array([1.0, 2.0]), np.array([0.0])) == 0.0
+
+
+def draw_rows(seed, defects, shot=2, category="toy"):
+    """
+    One draw with the normal scores 1..10 (half train_heldout, half
+    test_good), a calibration image with a huge score, and the given
+    (defect type, score) pairs.
+    """
+    rows = [(float(v), "train_heldout" if v % 2 else "test_good", "good")
+            for v in range(1, 11)]
+    rows.append((99.0, "calibration", "good"))
+    rows += [(score, "test_defect", defect) for defect, score in defects]
+    return [{"category": category, "shot": shot, "seed": seed, "group": group,
+             "defect": defect, "score": score}
+            for score, group, defect in rows]
+
+
+def test_by_defect_type_on_a_worked_example():
+    """
+    Normals 1..10, FAR 0.2: two alarms allowed, threshold 8. In seed 0 the
+    crack (8.5) is caught and the dent (5.5) is missed; in seed 1 both are
+    missed. Means over the two draws: crack 0.5, dent 1.0, all 0.75.
+    AUROC of the crack: above 8 of 10 normals in seed 0, 7 in seed 1.
+    """
+    scores = pd.DataFrame(
+        draw_rows(0, [("crack", 8.5), ("dent", 5.5)])
+        + draw_rows(1, [("crack", 7.5), ("dent", 5.5)])
+    )
+    table = by_defect_type(scores, far=0.2).set_index("defect")
+    assert table["miss"].to_dict() == {"all": 0.75, "crack": 0.5, "dent": 1.0}
+    assert table.loc["crack", "auroc"] == pytest.approx(0.75)
+    assert table.loc["dent", "auroc"] == pytest.approx(0.5)
+    assert (table["shot"] == 2).all()
+
+
+def test_by_defect_type_refuses_two_categories():
+    scores = pd.DataFrame(draw_rows(0, [("crack", 8.5)])
+                          + draw_rows(0, [("crack", 8.5)], category="other"))
+    with pytest.raises(AssertionError):
+        by_defect_type(scores, far=0.2)
+
+
+def test_rule_against_ideal_separates_threshold_and_spread():
+    """
+    Normals 1..10 in both draws. Defects 9.2, 9.5, 9.7 and 20 in seed 0;
+    7.5, 9.5, 9.7 and 20 in seed 1. Ideal curves (miss at FAR 0, 0.1, 0.2):
+    seed 0: 0.75, 0, 0; seed 1: 0.75, 0.25, 0.25; mean: 0.75, 0.125, 0.125.
+
+    Rule "a": threshold 10.5 in seed 0 (FAR 0, miss 0.75) and 8 in seed 1
+    (FAR 0.2, miss 0.25). Each is on the curve of its own draw, so the
+    threshold loses nothing; but the mean (FAR 0.1, miss 0.5) is 0.375
+    above the mean curve at FAR 0.1: the cost of the spread between draws.
+
+    Rule "b": threshold 9.6 in both draws (FAR 0.1, miss 0.5). The ideal
+    threshold with that FAR is 9 (miss 0 and 0.25): the threshold itself
+    loses 0.375, and there is no spread. A rule without threshold (NaN) is
+    left out.
+    """
+    tail = [("crack", 9.5), ("crack", 9.7), ("crack", 20.0)]
+    scores = pd.DataFrame(draw_rows(0, [("crack", 9.2), *tail])
+                          + draw_rows(1, [("crack", 7.5), *tail]))
+    metrics = pd.DataFrame(
+        [("a", 0, 10.5, 0.0, 0.75), ("a", 1, 8.0, 0.2, 0.25),
+         ("b", 0, 9.6, 0.1, 0.5), ("b", 1, 9.6, 0.1, 0.5),
+         ("c", 0, np.nan, np.nan, np.nan), ("c", 1, np.nan, np.nan, np.nan)],
+        columns=["rule", "seed", "threshold", "far", "miss"],
+    ).assign(category="toy", shot=2)
+    curve = mean_miss_curve(scores, np.array([0.0, 0.1, 0.2]))
+    assert curve["miss"].tolist() == [0.75, 0.125, 0.125]
+
+    table = rule_against_ideal(scores, metrics, curve).set_index("rule")
+    assert list(table.index) == ["a", "b"]
+    assert table.loc["a"].drop(["category", "shot"]).to_dict() == pytest.approx(
+        {"far": 0.1, "miss": 0.5, "ideal_same_draw": 0.5,
+         "ideal_at_mean_far": 0.125})
+    assert table.loc["b"].drop(["category", "shot"]).to_dict() == pytest.approx(
+        {"far": 0.1, "miss": 0.5, "ideal_same_draw": 0.125,
+         "ideal_at_mean_far": 0.125})
+
+
+def test_defect_share_in_foreground(tmp_path):
+    """
+    Three defective images on a 2 x 4 grid (rows x columns) whose defect
+    covers the left half of the image. With the foreground on the left
+    half, the whole defect is kept (1); on the right half, none of it (0);
+    on the top row, half of it (0.5). The normal image is left out.
+    """
+    truth = np.zeros((28, 56), dtype=np.uint8)
+    truth[:, :28] = 255
+    folder = tmp_path / "toy" / "ground_truth" / "crack"
+    folder.mkdir(parents=True)
+    for name in ("000", "001", "002"):
+        cv2.imwrite(str(folder / f"{name}_mask.png"), truth)
+
+    left = np.zeros((2, 4), dtype=bool)
+    left[:, :2] = True
+    top = np.zeros((2, 4), dtype=bool)
+    top[0] = True
+    masks = np.stack([left, left, ~left, top]).reshape(4, 8)
+    table = {
+        "grid": (2, 4),
+        "images": ["toy/test/good/000.png"]
+        + [f"toy/test/crack/00{i}.png" for i in range(3)],
+        "defects": ["good", "crack", "crack", "crack"],
+        "masks": torch.from_numpy(masks),
+    }
+    shares = defect_share_in_foreground(table, root=tmp_path)
+    assert shares["image"].tolist() == table["images"][1:]
+    assert shares["share"].tolist() == pytest.approx([1.0, 0.0, 0.5])

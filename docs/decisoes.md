@@ -513,3 +513,65 @@ orientação medida nas próprias imagens normais.
 
 **Monografia:** Resultados (ablação); Discussão (a rotação como requisito de peças que giram; uma
 hipótese testada e descartada; limite do detector em deformações de forma).
+
+## D014 — Revisão dos notebooks de resultados: leitura do "custo" e evidência da ablação (15/11/2026)
+
+**Contexto:** revisão dos notebooks 04 a 06 (D012 e D013) antes de usá-los na monografia. Os números
+estavam certos (recalculados com código independente a partir do `scores.csv.gz`). Os problemas eram de
+interpretação. Esta entrada corrige a leitura do D012 e reforça a evidência do D013, sem apagá-los.
+
+**Problemas e decisões:**
+- **O "custo de calibrar sem defeitos" do D012 media outra coisa.** Ele comparava o ponto médio da regra
+  (FAR média, taxa média) com a curva média. Mas, em cada cadastro, qualquer limiar cai sobre a curva
+  daquele cadastro, e a FAR da regra varia muito entre cadastros (em `screw` com N = 5, de 1% a 27% entre
+  os percentis 10 e 90). Como a curva é convexa, a média de pontos espalhados sobre ela fica acima dela,
+  mesmo que cada limiar seja ideal. Decisão: separar a distância em duas parcelas
+  (`results.rule_against_ideal`, seção 4 do notebook 05). A **parcela do limiar** compara a regra com o
+  limiar ideal na FAR que ela obteve **no mesmo sorteio**; a **parcela da variação** é o resto. Em
+  `screw` com o máximo: 1,7 a 4,2 pontos do limiar e 5,1 a 12,6 da variação (total de 8,5 a 14,7, como no
+  D012). Na conformal com N = 20: 0,7 e 2,5. Consequência para a discussão: a parcela maior depende da
+  estabilidade do limiar entre cadastros, não de conhecer defeitos. O nome "custo de calibrar sem
+  defeitos" foi abandonado.
+- **A tabela por tipo de defeito do notebook 05 comparava N pela regra do máximo**, o que o próprio
+  notebook desaconselha: por ela, o `manipulated_front` parecia piorar com N (de 52% para 61%).
+  Decisão: a tabela principal passa a usar FAR fixa de 5% (`results.by_defect_type`), em que ele
+  melhora (de 67% com N = 1 para 52% com N = 20). A tabela no limiar do máximo fica como segunda,
+  identificada como o ponto de operação.
+- **A evidência do D013 era ambígua.** O `manipulated_front` já partia de uma taxa alta, e em termos
+  relativos era o tipo que menos piorava sem rotação (efeito teto), o que permitiria ler um
+  mascaramento parcial. A razão entre scores médios (1,26 contra 1,22) é fraca. Decisão: acrescentar o
+  AUROC por tipo de defeito contra as normais não sorteadas, que não depende de limiar. Sem rotação, o
+  do `manipulated_front` cai de 87,0 para 80,5 (N = 20, a maior queda entre os tipos) e de 83,1 para
+  68,2 (N = 5). A conclusão do D013 se mantém, agora com uma medida sem efeito teto.
+- **Hipótese rival testada e descartada: a máscara de fundo corta a ponta deformada.**
+  `results.defect_share_in_foreground` cruza a máscara por PCA com as máscaras de `ground_truth/`: nas
+  119 imagens defeituosas de `screw`, pelo menos 95,5% da área do defeito fica em patches de primeiro
+  plano. Ficam em aberto duas explicações para o `manipulated_front`: o DINOv2 muda pouco os embeddings
+  da ponta deformada, ou muda em poucos patches e a média do top 1% dilui.
+- **Afirmações ajustadas nos resumos:**
+  - Notebook 04: saiu "não repetiu o excesso de alarmes relatado no MVTec AD 2", que não estava
+    verificado. No lugar, a diferença declarada: aqui a média + 3σ é aplicada ao score da imagem; lá, o
+    limiar vem dos valores por pixel. Entraram a FAR separada por fonte das normais (o protocolo pede) e
+    a ressalva de que as barras de erro medem a variação entre sorteios das mesmas imagens, não a
+    incerteza sobre um produto novo.
+  - Notebook 06: o alerta do CLAUDE.md sobre a rotação trata de defeitos de orientação (como
+    `transistor/misplaced`), que `screw` não tem. O teste não o avalia, e o alerta continua valendo.
+    Entrou o achado de que uma imagem com rotação (AUROC de 90,2) vale cerca de vinte sem rotação (90,0).
+- **Figura da curva:** o N de cada ponto da regra do máximo passou a ser escrito acima do ponto. Só o tom
+  de azul não bastava para casar o ponto com a legenda.
+
+**Verificação:** cinco testes novos em `tests/test_results.py`, com exemplos calculados à mão (AUROC
+contra o do scikit-learn com empates, tipos de defeito, as duas parcelas, fração do defeito na máscara).
+Injeção de bugs (D008): 16. Na primeira rodada, 14 foram detectados. Os dois que passaram (sorteios
+trocados entre seeds; grade transposta) mostraram exemplos de teste simétricos demais: os dois sorteios
+tinham os mesmos scores, e a grade era quadrada. Os exemplos foram corrigidos, e agora são 16 de 16. Os
+três notebooks foram reexecutados sem erro, e os números dos resumos foram conferidos contra as saídas.
+A reexecução usou `uv run --with nbconvert`, sem acrescentar dependência ao projeto.
+
+**Consequência:** o notebook 06 passa a ler também a tabela de distâncias e as máscaras do dataset
+(seção 5), além dos CSVs. As execuções analisadas são as mesmas (`20261115-164716` e `20261115-171240`):
+nada foi rodado de novo, só a análise mudou.
+
+**Monografia:** Resultados (tabela das duas parcelas; tipos de defeito com FAR fixa; AUROC por tipo na
+ablação); Discussão (estabilidade do limiar entre cadastros como o problema central da calibração com
+poucas imagens; hipóteses descartadas para o `manipulated_front`).

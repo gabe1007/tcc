@@ -6,10 +6,14 @@ defective images, so the curve is for evaluation only: it is the reference
 against which the calibration rules, which never see defects, are measured.
 """
 
+from pathlib import Path
+
+import cv2
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
+from tcc.data import MVTEC_AD_ROOT
 from tcc.reproduce import REPO_ROOT
 
 RUNS_DIR = REPO_ROOT / "outputs" / "fewshot"
@@ -95,12 +99,9 @@ def mean_miss_curve(scores: pd.DataFrame, far_grid: np.ndarray) -> pd.DataFrame:
     for (category, shot), draws in scores.groupby(["category", "shot"]):
         curves = []
         for _, draw in draws.groupby("seed"):
-            normal = draw["group"].isin(["train_heldout", "test_good"])
-            defect = draw["group"] == "test_defect"
+            normal, defects = held_out(draw)
             curves.append(miss_at_far(
-                draw.loc[normal, "score"].to_numpy(),
-                draw.loc[defect, "score"].to_numpy(),
-                far_grid,
+                normal, defects["score"].to_numpy(), far_grid
             ))
         frames.append(pd.DataFrame({
             "category": category,
@@ -109,3 +110,131 @@ def mean_miss_curve(scores: pd.DataFrame, far_grid: np.ndarray) -> pd.DataFrame:
             "miss": np.mean(curves, axis=0),
         }))
     return pd.concat(frames, ignore_index=True)
+
+
+def held_out(draw: pd.DataFrame) -> tuple[np.ndarray, pd.DataFrame]:
+    """
+    The images of one draw that measure: the scores of the normal images
+    never drawn (train_heldout and test_good) and the rows of the defective
+    test images. Calibration images are left out.
+    """
+    normal = draw["group"].isin(["train_heldout", "test_good"])
+    defects = draw[draw["group"] == "test_defect"]
+    return draw.loc[normal, "score"].to_numpy(), defects
+
+
+def auroc(normal_scores: np.ndarray, defect_scores: np.ndarray) -> float:
+    """
+    Probability that a defective image scores above a normal one (a tie
+    counts half): the area under the ROC curve, from 0 to 1.
+    """
+    normal = np.sort(normal_scores)
+    below = np.searchsorted(normal, defect_scores, side="left")
+    ties = np.searchsorted(normal, defect_scores, side="right") - below
+    return float(np.mean(below + ties / 2) / len(normal))
+
+
+def by_defect_type(scores: pd.DataFrame, far: float) -> pd.DataFrame:
+    """
+    How each defect type of one category separates from the normal images
+    never drawn, averaged over the draws. One row per (shot, defect), with
+    "all" for the defects together:
+    - miss: miss rate at the lowest threshold with a false alarm rate of at
+      most `far` (miss_at_far), so every N is compared at the same rate.
+    - auroc: needs no threshold.
+    """
+    assert scores["category"].nunique() == 1, "one category at a time"
+    rows = []
+    for (shot, seed), draw in scores.groupby(["shot", "seed"]):
+        normal, defects = held_out(draw)
+        groups = [("all", defects), *defects.groupby("defect")]
+        for defect, group in groups:
+            values = group["score"].to_numpy()
+            rows.append({
+                "shot": shot,
+                "defect": defect,
+                "miss": miss_at_far(normal, values, np.array([far]))[0],
+                "auroc": auroc(normal, values),
+            })
+    return pd.DataFrame(rows).groupby(["shot", "defect"]).mean().reset_index()
+
+
+def rule_against_ideal(
+    scores: pd.DataFrame, metrics: pd.DataFrame, curve: pd.DataFrame
+) -> pd.DataFrame:
+    """
+    Each rule against the ideal threshold, per (category, rule, shot), as
+    means over the draws in which the rule has a threshold:
+    - far, miss: of the rule.
+    - ideal_same_draw: miss rate of the lowest threshold with the false
+      alarm rate the rule got in that same draw (miss_at_far).
+    - ideal_at_mean_far: the mean curve (mean_miss_curve) read at the mean
+      false alarm rate of the rule.
+
+    miss - ideal_same_draw is what the threshold itself loses in a draw: it
+    is not zero because the rule may sit above the lowest threshold with
+    the same alarms. ideal_same_draw - ideal_at_mean_far is what the spread
+    between draws costs: even ideal thresholds, at false alarm rates that
+    change from draw to draw, average above a curve that bends upward.
+    """
+    draws = {
+        key: held_out(draw)
+        for key, draw in scores.groupby(["category", "shot", "seed"])
+    }
+    metrics = metrics.dropna(subset="threshold").copy()
+    metrics["ideal_same_draw"] = [
+        miss_at_far(
+            draws[key][0], draws[key][1]["score"].to_numpy(), np.array([far])
+        )[0]
+        for key, far in zip(
+            zip(metrics["category"], metrics["shot"], metrics["seed"]),
+            metrics["far"],
+        )
+    ]
+    summary = metrics.groupby(["category", "rule", "shot"])[
+        ["far", "miss", "ideal_same_draw"]
+    ].mean().reset_index()
+    lines = {key: line for key, line in curve.groupby(["category", "shot"])}
+    summary["ideal_at_mean_far"] = [
+        np.interp(far, lines[key]["far"], lines[key]["miss"])
+        for key, far in zip(
+            zip(summary["category"], summary["shot"]), summary["far"]
+        )
+    ]
+    return summary
+
+
+def defect_share_in_foreground(
+    table: dict, root: Path = MVTEC_AD_ROOT
+) -> pd.DataFrame:
+    """
+    For each defective image of a distance table with background masks
+    (tcc.distances): the share of the ground-truth defect area that lies on
+    foreground patches. Near 1, the mask keeps the defect; near 0, it
+    throws the defect away as background, and the detector cannot see it.
+
+    The ground-truth mask is reduced to the patch grid by averaging each
+    block, as in notebook 02 (the whole image is resized, with no crop).
+    """
+    grid = table["grid"]
+    rows = []
+    for image, defect, mask in zip(
+        table["images"], table["defects"], table["masks"].numpy()
+    ):
+        if defect == "good":
+            continue
+        path = Path(root) / image
+        truth = path.parents[2] / "ground_truth" / defect
+        truth = cv2.imread(
+            str(truth / f"{path.stem}_mask.png"), cv2.IMREAD_GRAYSCALE
+        )
+        coverage = cv2.resize(
+            truth.astype(np.float32), (grid[1], grid[0]),
+            interpolation=cv2.INTER_AREA,
+        ).ravel()
+        rows.append({
+            "image": image,
+            "defect": defect,
+            "share": coverage[mask].sum() / coverage.sum(),
+        })
+    return pd.DataFrame(rows)
