@@ -1,0 +1,19 @@
+# Few-shot threshold calibration (Stage 3) on the study categories (D005).
+# Same detector setting as the reproduction (D006): ViT-S/14, 672 px,
+# "agnostic" rotations and the official masking table.
+
+model: dinov2_vits14
+resolution: 672
+
+# "agnostic": every reference is augmented with 8 rotations
+rotation: all
+
+# Official masking table (src/utils.py): PCA background mask on query images
+masking: [capsule, hazelnut, pill, screw, toothbrush]
+
+categories: [bottle, screw]
+
+# Per-reference distance tables (D007, D009), one file per category.
+# The directory name carries the detector setting: a new setting needs a
+# new directory, since existing tables are reused without recomputation.
+distances_dir: outputs/distances/vits14_672_agnostic

@@ -246,3 +246,52 @@ usa máscara. A regressão compara com valores obtidos no MPS; em CPU a tolerân
 precisar de ajuste. O código do Estágio 3 (LOO, calibração, métricas) deve passar pela mesma verificação.
 
 **Monografia:** Metodologia (reprodutibilidade e verificação do código).
+
+## D009 — Conteúdo e armazenamento das tabelas de distâncias (14/11/2026)
+
+**Contexto:** implementação da tabela do D007 (`src/tcc/distances.py`, config
+`configs/fewshot_calibration.yaml`) para `bottle` e `screw`.
+
+**Decisões:**
+- **Linhas (consultas):** todas as normais de `train/good`, em ordem alfabética, seguidas de todo o
+  `test/`, também em ordem. **Colunas (referências):** as mesmas normais de `train/good`, na mesma ordem,
+  então a linha i é a coluna i para as imagens de treino. Cada imagem de treino pode ser sorteada para o
+  banco, ser calibração (LOO: a coluna dela fica de fora) ou servir para estimar a FAR quando não é
+  sorteada. As imagens de teste, normais ou defeituosas, são só linhas: nunca entram num banco. O código
+  confere que `train/` só tem normais.
+- **Máscara de fundo calculada para todas as consultas** de `screw`, inclusive as de treino, porque em
+  produção ela é calculada para toda imagem que chega. As referências não são mascaradas, como no
+  código oficial (`--mask_ref_images` vale `False`; D006).
+- **Um arquivo por categoria** (`outputs/distances/vits14_672_agnostic/<categoria>.pt`, fora do Git;
+  D002), com a tabela, as máscaras, a grade, o nome, o split e o tipo de defeito de cada linha, e os
+  metadados (configuração, commit e `git_dirty`, commit do DINOv2, versão do torch, device, tempo). O
+  nome da pasta carrega a configuração do detector: uma configuração nova precisa de uma pasta nova,
+  porque tabelas existentes são reaproveitadas sem recálculo.
+- **Retomada:** categorias com tabela salva são puladas, e o arquivo é gravado com outro nome e
+  renomeado no fim, para que uma execução interrompida não deixe um arquivo pela metade que pareça
+  pronto.
+- **Laço das referências separado do de `reproduce.py`:** o novo é um gerador (uma referência por vez
+  na memória), o antigo guarda todas num dicionário. São seis linhas parecidas. Unificar mexeria no
+  código da reprodução, coberto pela regressão do D008, sem ganho para o experimento.
+
+**Verificação:** três testes rápidos com o modelo falso do D008 e uma categoria sintética com o índice
+embaralhado (ordem das linhas e colunas, linha i = coluna i, imagens de teste fora das colunas,
+máscara em todas as consultas). Oito bugs injetados um por vez (ordenação, ordem treino/teste, teste
+entre as referências, máscara só no teste ou ignorada, nomes das imagens, contagem de referências):
+8 de 8 detectados. A rotação não é coberta pelos testes rápidos, e sim pelo teste lento
+(`tests/test_distances.py`, `-m slow`), que lê as tabelas salvas e confere os scores do protocolo do
+paper contra a reprodução (`20261025-160652`), com tolerância de 10⁻⁵.
+
+**Consequência:** execução de 15/11/2026 no MPS: `bottle` em 8,6 min (292 × 209 × 2.304, 0,56 GB) e
+`screw` em 23,6 min (480 × 320 × 2.304, 1,42 GB), cerca de metade da estimativa. O teste lento passou
+nas duas categorias.
+
+**Problema encontrado:** os metadados gravavam `torch.__version__`, que é um objeto `TorchVersion` e não
+uma string, e o `torch.load(weights_only=True)` (o modo seguro, que não executa código do arquivo)
+recusava abrir as tabelas. Corrigido no código (`str(...)`). Os dois arquivos já gerados foram
+convertidos (lidos sem o modo seguro, por serem gerados aqui, com só esse campo trocado) em vez de
+recalculados, porque a tabela não muda. A execução rodou com a parte 2 ainda sem commit
+(`git_dirty: true`, commit base `c106527`): o código que gerou as tabelas é o do commit seguinte, menos
+essa correção dos metadados.
+
+**Monografia:** Metodologia (desenho experimental: papel de cada imagem; reprodutibilidade).
