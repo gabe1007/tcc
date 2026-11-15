@@ -404,4 +404,31 @@ limiar nem nenhuma FAR. Injeção de bugs (D008): 17 bugs no `fewshot.py` (sorte
 iguais entre seeds, imagens de teste sorteadas, FAR medida nas imagens de calibração, limiar calculado
 com defeitos ou com todo o treino, AUROC invertido, N = 1 com limiar, entre outros), 17 detectados.
 
+**Consequência (execução `outputs/fewshot/20261115-164716`, commit `f1cac14`, sem mudanças pendentes,
+500 seeds, 0,9 min):**
+- **A garantia se confirmou.** A FAR média do máximo ficou abaixo de 1/(N + 1) em todos os N nas duas
+  categorias. Em `screw`, N = 20: 4,42% ± 0,21 (erro-padrão) contra 4,76%. O excesso visto com 50 seeds
+  (5,1%) era ruído. A conformal com α = 0,1 em N = 20 deu 8,4% (`bottle`) e 8,6% (`screw`), contra
+  9,5% nominais.
+- **A garantia é em média, não por cadastro.** O percentil 90 da FAR do máximo com N = 5 é 31%
+  (`bottle`) e 27% (`screw`), contra uma média de 13% e 11%. Um cadastro individual pode ter uma FAR
+  bem acima da média, e isso justifica monitorar a taxa de alarmes por produto e recalibrar com os
+  rótulos da revisão humana.
+- **A taxa de defeitos não detectados do máximo não cai com N em `screw`** (22,4% com N = 5 e 26,8%
+  com N = 20), embora o AUROC suba de 93,3 para 95,0. A regra do máximo persegue uma FAR de cerca de
+  1/(N + 1), que diminui com N, então o ponto de operação desliza para menos alarmes. Comparar N com a
+  mesma FAR muda o quadro: com FAR perto de 8%, a taxa cai de 24,2% (máximo, N = 10) para 14,7%
+  (conformal, N = 20). A comparação justa entre valores de N é a curva FAR × defeitos não detectados.
+- **Média + 3σ** foi a regra mais conservadora nas duas categorias: menor FAR (2,0% em `screw` com
+  N = 20) e mais defeitos não detectados (33,5%; 51,8% com N = 2). Sem garantia teórica, mas sem o
+  excesso de falso alarme relatado no MVTec AD 2.
+- **`bottle` é quase trivial** (AUROC ≥ 99,8; menos de 1% de defeitos não detectados com o máximo), e o
+  custo da calibração ali é só a FAR. **`screw` concentra o atrito** entre benchmark e fábrica: o
+  percentil 90 da taxa de defeitos não detectados do máximo fica entre 40% e 57%.
+- **FAR no treino e no teste** ficaram próximas (diferença de até 2 pontos), o que apoia a hipótese de
+  intercambiabilidade.
+- **AUROC com sorteios aleatórios**, em `screw`: 90,2 / 91,8 / 93,0 / 93,9 / 94,7 (N = 1/2/4/8/16).
+  Paper: 93,2 / 93,5 / 92,7 / 93,5 / 94,7. Com N = 1, o sorteio aleatório varia mais (desvio de 3,1)
+  que os blocos fixos do paper.
+
 **Monografia:** Metodologia (desenho experimental, sorteios, métricas; rastreamento de experimentos).

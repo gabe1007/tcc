@@ -55,6 +55,15 @@ O Estágio 5 é o mais apertado: manter serving e monitoramento enxutos.
 4. ~~**Propor as categorias**~~ (25/10/2026): `bottle` e `screw` + um cenário do MVTec AD 2; confirmar após
    a reprodução (ver D005).
 
+## Estágio 3 (em andamento, 15/11/2026)
+
+Feito em partes, cada uma com testes, injeção de bugs (D008) e registro no `docs/decisoes.md`:
+1. ~~Distâncias por par de imagens~~ (D007, `scoring.py`).
+2. ~~Tabelas de distâncias de `bottle` e `screw`~~ (D009, `distances.py`, em `outputs/distances/`).
+3. ~~Calibração: LOO, regras e métricas~~ (D010, `calibration.py`).
+4. ~~Experimento com 500 seeds + MLflow~~ (D011, `fewshot.py`; resultados em `outputs/fewshot/20261115-164716`).
+5. Notebook de resultados (tabelas e curva FAR × defeitos não detectados por N).
+
 ## Dados
 
 - **MVTec AD** (Bergmann et al., CVPR 2019): `train/good` só tem imagens normais; `test/` tem normais
