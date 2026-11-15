@@ -295,3 +295,63 @@ recalculados, porque a tabela não muda. A execução rodou com a parte 2 ainda 
 essa correção dos metadados.
 
 **Monografia:** Metodologia (desenho experimental: papel de cada imagem; reprodutibilidade).
+
+## D010 — Calibração do limiar: LOO, regras e métricas (15/11/2026)
+
+**Contexto:** `src/tcc/calibration.py` lê da tabela do D007 os scores de um sorteio de N imagens normais
+e aplica as regras de limiar. Duas questões ficaram em aberto e foram decididas com o Gabriel: o que
+fazer com N = 1 e qual α usar na regra conformal.
+
+**Scores de um sorteio (`draw_scores`):**
+- **Calibração:** o score LOO de cada imagem sorteada, com o banco das outras N − 1 (as rotações dela
+  saem junto).
+- **Demais consultas:** score com o banco do sorteio inteiro. As linhas do sorteio recebem NaN, porque
+  estão no banco e teriam score perto de zero. O cálculo da taxa de alarme recusa NaN, para que uma
+  imagem do banco nunca conte como normal por engano (comparações com NaN dão falso e virariam "sem
+  alarme" em silêncio).
+- A máscara de fundo vale também para os scores de calibração (D009).
+
+**N = 1:** o LOO deixa o banco vazio, então não há score normal para calibrar.
+- Opções: (a) sem ponto de operação para N = 1; (b) score da imagem contra um banco que a contém (dá
+  zero, e o limiar zero marcaria tudo como defeito); (c) limiar emprestado de outro produto, o que quebra
+  a premissa de calibrar só com o produto novo.
+- Decisão: (a). N = 1 aparece só na curva FAR × defeitos não detectados. Consequência para o cadastro
+  (Estágio 4): exigir no mínimo N = 2.
+
+**Regras de limiar** (só com os N scores de calibração):
+- **Máximo.**
+- **Média + 3σ:** o baseline do MVTec AD 2, com σ amostral (`ddof=1`), a escolha usual para amostras
+  pequenas. Exige N ≥ 2. Não tem garantia de FAR. Falta conferir no paper do MVTec AD 2 qual desvio o
+  baseline usa.
+- **Conformal (split):** o k-ésimo menor score, com k = ⌈(N + 1)(1 − α)⌉. Quando k > N, a regra
+  devolve "impossível": N scores não bastam para garantir aquele α. A menor FAR garantível com N
+  imagens é 1/(N + 1), que é a do máximo: 33% com N = 2, 17% com N = 5, 9% com N = 10 e 5% com N = 20.
+- **α = 0,1** como ponto de operação. Na grade (2, 4, 5, 8, 10, 16, 20), a regra não existe para N < 9,
+  coincide com o máximo em N = 10 e 16 e só difere em N = 20 (segundo maior score). Com α = 0,05 ela só
+  existiria em N = 20. A regra é implementada para qualquer α, e a tabela "menor FAR garantível por N"
+  entra como resultado.
+- **Alarme quando o score é estritamente maior que o limiar.** Com a regra do máximo, a própria imagem
+  de calibração com o maior score não conta como falso alarme.
+
+**A garantia vale com o LOO, de forma conservadora.** A conformal clássica exige que os scores de
+calibração e o da imagem nova sejam calculados da mesma forma. Aqui, a imagem nova é comparada com o
+banco das N imagens, e cada imagem de calibração com o das outras N − 1, um banco menor. Como a
+distância de um patch ao banco é um mínimo, um banco menor nunca diminui a distância, e a média do top
+1% de distâncias maiores também não diminui. Logo, cada score LOO é maior ou igual ao score que a mesma
+imagem teria contra o banco das outras N − 1 imagens mais a imagem nova, que é o score da conformal
+exata. O k-ésimo menor score LOO fica então acima ou no mesmo nível do limiar exato, e
+P(score de uma imagem normal nova > limiar) ≤ α continua valendo. O preço é um limiar um pouco mais alto que o necessário: mais defeitos não
+detectados. O experimento mede quanto. Hipóteses: a garantia é em média sobre os sorteios (não para cada
+sorteio; a dispersão entre seeds mostra a variação), e exige que as imagens normais de produção sejam
+intercambiáveis com as do cadastro. Uma mudança de iluminação quebra essa hipótese, e é isso que o
+experimento com o MVTec AD 2 testa.
+
+**Verificação:** 15 testes novos em `tests/test_calibration.py`. Incluem o LOO comparado com o banco
+montado sem a imagem (N = 2 e 3), a máscara, o k da conformal em casos conhecidos e contra aritmética
+exata (frações) para N até 200, e a garantia por simulação (20.000 calibrações; a taxa observada bate
+com 1 − k/(N + 1) a menos de 4 erros-padrão). Injeção de bugs (D008): 19 bugs. Na primeira rodada, 18
+foram detectados. O que passou ("calibração só a partir de N = 3") mostrou que nenhum teste usava N = 2.
+O teste foi estendido, e agora são 19 de 19.
+
+**Monografia:** Metodologia (calibração do limiar e LOO); Fundamentação (conformal e o limite
+1/(N + 1)); Discussão (garantia conservadora; N mínimo no cadastro; intercambiabilidade sob drift).

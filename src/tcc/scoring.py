@@ -79,3 +79,12 @@ def image_score(distances: torch.Tensor) -> float:
     if k == 0:
         return distances.max().item()
     return distances.topk(k).values.mean().item()
+
+
+def image_scores(distances: torch.Tensor) -> torch.Tensor:
+    """
+    Image score of each row of patch distances (n_images, n_patches): the
+    batched form of image_score.
+    """
+    k = max(math.floor(distances.shape[1] * 0.01), 1)
+    return distances.topk(k, dim=1).values.mean(dim=1)
