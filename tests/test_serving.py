@@ -30,7 +30,14 @@ from tcc.features import extract_features, load_image, load_model, select_device
 from tcc.onboarding import onboard, register, select_images, sharpness
 from tcc.reproduce import REPO_ROOT
 from tcc.scoring import build_memory_bank
-from tcc.serving import Product, create_app, decide, inspect, render_heatmap
+from tcc.serving import (
+    Product,
+    Timer,
+    create_app,
+    decide,
+    inspect,
+    render_heatmap,
+)
 
 ONBOARDING = {
     "model": "fake",
@@ -145,6 +152,19 @@ def toy_product(model, blur_cutoff: float = 0.0) -> Product:
     return Product("toy", 1, report, build_memory_bank(features))
 
 
+def test_timer_gives_each_stage_its_own_time(monkeypatch):
+    """
+    With a clock at 0, 1, 3 and 6 s, the stages take 1, 2 and 3 s: each
+    lap counts from the end of the previous one, not from the start.
+    """
+    clock = iter([0.0, 1.0, 3.0, 6.0])
+    monkeypatch.setattr("tcc.serving.time.perf_counter", lambda: next(clock))
+    timer = Timer()
+    for stage in ("decode", "features", "search"):
+        timer.lap(stage)
+    assert timer.ms == {"decode": 1000, "features": 2000, "search": 3000}
+
+
 def test_score_is_the_largest_distance_to_the_bank():
     """
     The score of a new image equals a brute-force computation in NumPy:
@@ -184,6 +204,9 @@ def test_enrolled_image_is_ok_and_a_red_patch_is_a_defect(registry, serve):
     assert ok["decision"] == "ok"
     assert ok["score"] == pytest.approx(0, abs=1e-6)
     assert ok["heatmap_png"] is None
+    assert list(ok["timings_ms"]) == ["decode", "wait", "product", "checks",
+                                      "features", "search"]
+    assert list(defect["timings_ms"])[-1] == "heatmap"
     assert defect["decision"] == "defect"
     assert defect["score"] > defect["thresholds"]["high"]
     png = np.frombuffer(base64.b64decode(defect["heatmap_png"]), np.uint8)
@@ -239,6 +262,7 @@ def test_image_that_fails_a_check_is_invalid_without_running_the_model(
     assert result["decision"] == "invalid"
     assert reason in result["reason"]
     assert result["score"] is None
+    assert list(result["timings_ms"]) == ["checks"]
     assert model.calls == built
     assert inspect(model, product, noise(1))["decision"] != "invalid"
     assert model.calls == built + 1

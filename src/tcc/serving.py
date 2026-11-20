@@ -19,15 +19,17 @@ Each request sends one image of a product. The service:
 One process owns the GPU and serves one image at a time; queue and workers
 are out of scope (D020).
 
-Usage:
+Usage (another config with TCC_SERVING_CONFIG=<path>):
     uv run uvicorn tcc.serving:create_app --factory
     curl -F file=@image.png "localhost:8000/products/bottle/inspect?heatmap=true"
 """
 
 import base64
 import json
+import os
 import tempfile
 import threading
+import time
 from collections import OrderedDict
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
@@ -54,7 +56,14 @@ from tcc.onboarding import sharpness, use_registry
 from tcc.reproduce import REPO_ROOT
 from tcc.scoring import build_memory_bank, image_score, nearest_neighbor_distances
 
-CONFIG_PATH = REPO_ROOT / "configs" / "serving.yaml"
+# Bank rows per block of the search (D021). With 65536, the default of the
+# experiments, a 48 x 48 query makes a 600 MB similarity block and the MPS
+# pool grows from 1.1 to 2.8 GB; with 16384 it stays at 1.1 GB and the search
+# of bottle takes 66 instead of 81 ms. The maximum per block is exact, so the
+# scores do not change.
+SEARCH_CHUNK = 16384
+CONFIG_PATH = Path(os.environ.get(
+    "TCC_SERVING_CONFIG", REPO_ROOT / "configs" / "serving.yaml"))
 # What a client sees of the enrollment, besides the version
 REPORT_FIELDS = ("thresholds", "guaranteed_far", "guarantee_condition",
                  "warnings", "settings", "validation", "n_images", "created",
@@ -78,6 +87,7 @@ class Inspection(BaseModel):
     sharpness: float
     reason: str | None = None
     heatmap_png: str | None = None  # base64
+    timings_ms: dict[str, float]
 
 
 def load_product(name: str, version: int, model_name: str,
@@ -187,50 +197,76 @@ def render_heatmap(image: np.ndarray, patch_map: np.ndarray, vmax: float,
     return cv2.imencode(".png", blended)[1].tobytes()
 
 
+class Timer:
+    """
+    Milliseconds spent in each stage of a request, in order. The GPU stages
+    end with a copy to the CPU, which waits for the GPU, so their times are
+    complete.
+    """
+
+    def __init__(self):
+        self.ms: dict[str, float] = {}
+        self.start = time.perf_counter()
+
+    def lap(self, stage: str):
+        now = time.perf_counter()
+        self.ms[stage] = round((now - self.start) * 1000, 2)
+        self.start = now
+
+
 def inspect(model: torch.nn.Module, product: Product, image: np.ndarray,
-            heatmap: bool = False) -> dict:
+            heatmap: bool = False, timer: Timer | None = None) -> dict:
     """
-    Check, score and decide one RGB image of the product (module docstring).
+    Check, score and decide one RGB image of the product (module docstring),
+    with the time of each stage.
     """
+    timer = timer or Timer()
     report, settings = product.report, product.report["settings"]
     low, high = report["thresholds"]["low"], report["thresholds"]["high"]
     value = sharpness(image)
     result = {"product": product.name, "version": product.version,
               "thresholds": report["thresholds"],
-              "sharpness": round(value, 2), "score": None}
+              "sharpness": round(value, 2), "score": None,
+              "timings_ms": timer.ms}  # filled as the stages run
 
     # The checks need no model: an invalid image never occupies the GPU
     resolution = settings["resolution"]
     height, width = image.shape[:2]
-    if min(height, width) < resolution:
-        return {**result, "decision": "invalid",
-                "reason": (f"smaller edge {min(height, width)} px under "
-                           f"the resolution {resolution}")}
     grid = patch_grid(height, width, resolution, model.patch_size)
-    if list(grid) != settings["grid"]:
-        enrolled = "x".join(map(str, settings["grid"]))
-        return {**result, "decision": "invalid",
-                "reason": (f"patch grid {grid[0]}x{grid[1]} differs from the "
-                           f"enrolled {enrolled}: another image size")}
     cutoff = report["validation"]["blur_cutoff"]
-    if value < cutoff:
-        return {**result, "decision": "invalid",
-                "reason": (f"blurred: sharpness {value:.1f} under the cutoff "
-                           f"{cutoff:.1f} of the enrollment")}
+    if min(height, width) < resolution:
+        reason = (f"smaller edge {min(height, width)} px under the "
+                  f"resolution {resolution}")
+    elif list(grid) != settings["grid"]:
+        enrolled = "x".join(map(str, settings["grid"]))
+        reason = (f"patch grid {grid[0]}x{grid[1]} differs from the "
+                  f"enrolled {enrolled}: another image size")
+    elif value < cutoff:
+        reason = (f"blurred: sharpness {value:.1f} under the cutoff "
+                  f"{cutoff:.1f} of the enrollment")
+    else:
+        reason = None
+    timer.lap("checks")
+    if reason is not None:
+        return {**result, "decision": "invalid", "reason": reason}
 
     features, grid = extract_features(model, [image], resolution)
     query = features[0]
+    timer.lap("features")
     distances = nearest_neighbor_distances(
-        query.to(product.bank.device), product.bank).cpu()
+        query.to(product.bank.device), product.bank, SEARCH_CHUNK).cpu()
+    timer.lap("search")
     if settings["masking"]:
         mask = torch.from_numpy(background_mask(query.numpy(), grid))
         distances[~mask] = 0
+        timer.lap("mask")
     score = image_score(distances)
     result.update(score=score, decision=decide(score, low, high))
     if heatmap:
         png = render_heatmap(image, distances.reshape(grid).numpy(), high,
                              model.patch_size, resolution)
         result["heatmap_png"] = base64.b64encode(png).decode()
+        timer.lap("heatmap")
     return result
 
 
@@ -272,7 +308,16 @@ def create_app(config: dict | None = None,
             loaded = {name: product.version for name, product
                       in app.state.products.loaded.items()}
         device = next(app.state.model.parameters()).device
-        return {"status": "ok", "device": str(device), "loaded": loaded}
+        # GPU memory is only visible from inside the process
+        memory = None
+        if device.type == "mps":
+            memory = {
+                "allocated_mb": torch.mps.current_allocated_memory() / 2**20,
+                "driver_mb": torch.mps.driver_allocated_memory() / 2**20,
+            }
+        # pid: the load test checks that it measures this process
+        return {"status": "ok", "pid": os.getpid(), "device": str(device),
+                "loaded": loaded, "gpu_memory": memory}
 
     @app.get("/products/{name}")
     def describe(name: str) -> dict:
@@ -285,15 +330,19 @@ def create_app(config: dict | None = None,
     @app.post("/products/{name}/inspect")
     def inspect_image(name: str, file: UploadFile,
                       heatmap: bool = False) -> Inspection:
+        timer = Timer()
         data = np.frombuffer(file.file.read(), np.uint8)
         # OpenCV raises on an empty buffer instead of returning None
         image = cv2.imdecode(data, cv2.IMREAD_COLOR) if data.size else None
         if image is None:
             raise HTTPException(400, "the file is not a readable image")
         image = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
+        timer.lap("decode")
         with lock:
-            product = get_product(name)
+            timer.lap("wait")  # behind other requests
+            product = get_product(name)  # registry lookup, load if needed
+            timer.lap("product")
             return Inspection(**inspect(app.state.model, product, image,
-                                        heatmap))
+                                        heatmap, timer))
 
     return app

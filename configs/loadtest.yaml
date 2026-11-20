@@ -1,0 +1,28 @@
+# Load test of the inference service (Stage 5, D021): uv run python -m tcc.loadtest configs/loadtest.yaml
+serving_config: configs/serving.yaml
+port: 8766
+# Test images sent to each product (good and defective), drawn with the seed
+products:
+  bottle: {folder: data/mvtec_ad/bottle/test, pattern: "*/*.png"}
+  screw: {folder: data/mvtec_ad/screw/test, pattern: "*/*.png"}
+  vial: {folder: data/mvtec_ad_2/vial/test_public, pattern: "*/*_regular.png"}
+images_per_product: 20
+seed: 0
+warmup: 3
+# One client, per product
+requests: 100
+heatmap_requests: 30
+# Clients sending at the same time, on the product with the slowest path
+# (rotation and mask)
+concurrency_product: screw
+concurrency: [1, 2, 4, 8]
+concurrent_requests: 64
+# Round robin over the three products with two in memory: every request
+# loads a product
+switch_requests: 30
+registry_lookups: 200
+# Search of one image with each block size of the bank (serving uses 16384)
+chunk_product: bottle
+search_chunks: [65536, 16384, 4096]
+chunk_repeats: 10
+output_dir: outputs/loadtest

@@ -1,4 +1,4 @@
-# Resultados consolidados (Estágios 2 a 4)
+# Resultados consolidados (Estágios 2 a 5)
 
 Números principais do TCC, cada um com a sua fonte, para o capítulo de Resultados. Os detalhes estão
 nos notebooks e no `docs/decisoes.md`. Este documento não traz número novo: tudo foi conferido contra as
@@ -26,6 +26,7 @@ saídas dos notebooks ou recalculado das execuções salvas em 20/11/2026.
   | `fewshot/20261115-183214` | `vial` com máscara (D016) |
   | `fewshot/20261115-183306` | `vial` sem máscara (D016) |
   | `reproduction/20261025-160652` | reprodução (D006) |
+  | `loadtest/20261120-190258` | teste de carga do serviço (D021) |
 
 - **Garantia 1/(N+1):** FAR esperada máxima da regra do máximo, em média entre cadastros, se as peças
   boas futuras forem permutáveis com as do cadastro (D010, D017, D018). Valores: 33,3% com N = 2, 16,7%
@@ -182,7 +183,35 @@ seed 0, nenhuma imagem recusada):
 - A v1 de `screw` foi feita com código ainda não commitado.
 - Todas as versões têm os mesmos limiares: o cadastro é reproduzível.
 
-## 7. O que isso responde da pergunta de pesquisa
+## 7. Serviço de inferência e teste de carga (Estágio 5, D020, D021)
+
+**O serviço decide como os experimentos.** Ele carrega a versão `production` de cada produto e dá às
+imagens de teste o mesmo score do sorteio correspondente nas tabelas dos experimentos (diferença
+relativa abaixo de 1e-5 em `bottle`, `screw` e `vial`). O corte de nitidez do cadastro não barrou
+nenhuma das 383 imagens de teste, inclusive nas 7 luzes do `vial`, e também não detecta mudança de luz.
+
+**Desempenho** (`loadtest/20261120-190258`; Apple M4 Pro, MPS; um processo, uma imagem por vez):
+
+| Produto | p50 | p99 | Throughput | Com mapa de calor (p50) |
+|---|---|---|---|---|
+| `bottle` | 132 ms | 133 ms | 7,6/s | 151 ms |
+| `screw` | 133 ms | 143 ms | 7,5/s | 153 ms |
+| `vial` | 120 ms | 133 ms | 8,3/s | 171 ms |
+
+- **Etapas:**
+  - Nos produtos com rotação, a busca no banco é a etapa mais cara (66 ms), seguida do DINOv2 (55 ms).
+  - No `vial`, sem rotação, o DINOv2 domina (84 ms contra 16 ms da busca).
+  - Consultar o registro custa cerca de 1 ms por requisição, e carregar um banco de 270 MB, cerca de
+    70 ms.
+- **Clientes simultâneos:** o throughput fica em cerca de 7,9/s com 1 a 8 clientes, e a latência cresce
+  com a fila (p50 de 1,0 s com 8). Esse é o limite de um processo com uma GPU.
+- **Memória na GPU:** modelo de 84 MB, mais 272 MB por banco com rotação e 46 MB no `vial`. O pool do
+  MPS fica em 1,1 GB nas leituras entre cenários, depois que a busca passou a usar blocos de 16.384
+  linhas; com os blocos dos experimentos ia a 2,8 GB. O pico durante a inferência não foi medido.
+- **Saturação, não capacidade de escala:** o teste mostra o limite de um processo; o ganho de uma
+  fila com mais workers não foi medido.
+
+## 8. O que isso responde da pergunta de pesquisa
 
 **Pergunta:** com N imagens normais, como calibrar o limiar sem defeitos, e com que FAR e defeitos não
 detectados, em condições normais e sob mudança de iluminação?
@@ -207,7 +236,7 @@ detectados, em condições normais e sob mudança de iluminação?
    mudança precisa ser detectada pelo monitoramento e corrigida com recalibração, o que vai ser testado
    no Estágio 5.
 
-## 8. Em aberto e limitações
+## 9. Em aberto e limitações
 
 - **Em aberto:**
   - a causa da dificuldade do `manipulated_front` (mapas de calor sugeridos);
@@ -219,3 +248,4 @@ detectados, em condições normais e sob mudança de iluminação?
   - Limiar alto heurístico.
   - Decisões humanas da revisão não medidas.
   - Rotação e máscara declaradas pelo operador.
+  - Desempenho do serviço medido numa só máquina (Apple M4 Pro), num processo só.

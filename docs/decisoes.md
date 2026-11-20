@@ -1048,3 +1048,130 @@ pela GPU de uma máquina, e esse limite será medido na parte 2.
 
 **Monografia:** Arquitetura e Implementação (serviço); Discussão (o que muda para escalar; por que não
 FAISS aproximado).
+
+## D021 — Teste de carga do serviço (Estágio 5, parte 2) (20/11/2026)
+
+**Problema:** medir o que o serviço do D020 aguenta numa máquina: latência p50/p95/p99, throughput,
+memória por produto e o custo das escolhas do D020 (consultar o registro a cada requisição, carregar os
+produtos sob demanda e atender uma imagem por vez).
+
+**Desenho (`src/tcc/loadtest.py`, `configs/loadtest.yaml`):**
+- **Serviço em processo próprio,** para medir a memória dele.
+- **Imagens:** 20 de teste por produto, boas e defeituosas, sorteadas com seed 0. No `vial`, só a luz
+  `regular`.
+- **Cenários:**
+  - partida a frio: a primeira requisição de cada produto;
+  - sequencial: um cliente, 100 requisições por produto sem mapa de calor e 30 com;
+  - simultâneo: 1, 2, 4 e 8 clientes, 64 requisições cada, no `screw`, o caminho mais longo, com
+    rotação e máscara;
+  - troca de produto: os três em rodízio com dois na memória, então toda requisição carrega um banco.
+- **Medidas:**
+  - a latência é medida pelo cliente, com upload e HTTP;
+  - cada resposta traz o tempo de cada etapa dentro do serviço (`Timer`: decodificar, esperar o
+    cadeado, buscar o produto, checagens, DINOv2, busca, máscara, mapa);
+  - a memória do processo vem do `ps` e a da GPU do `/health`, porque a memória do MPS só é visível de
+    dentro do processo;
+  - por fim, com o serviço parado, o tempo de 200 consultas ao registro.
+- **Teste e injeção de bugs:** um teste do resumo (percentis, throughput sobre o tempo total) e um do
+  `Timer`. A injeção de bugs pegou 5 de 5 mutantes. O do `Timer` que não reinicia a contagem sobreviveu
+  à primeira rodada e motivou o teste com relógio controlado.
+
+**Problema encontrado e corrigido: blocos grandes demais na busca.** Na primeira rodada, o pool de
+memória do MPS subiu de 1,1 para 2,8 GB na primeira inspeção. A causa é a busca em blocos de 65.536
+linhas do banco, o padrão dos experimentos: uma consulta de 48 × 48 patches gera uma matriz de
+similaridade de 600 MB por bloco. Medido isoladamente no `bottle`:
+
+| Tamanho do bloco | Pool do MPS depois da busca | Tempo da busca (mediana) |
+|---|---|---|
+| 65.536 | 2.823 MB | 80,6 ms |
+| 16.384 | 1.139 MB | 65,7 ms |
+| 4.096 | 1.139 MB | 65,8 ms |
+
+O serviço passou a usar blocos de 16.384 (`SEARCH_CHUNK`). Os scores não mudam, porque o máximo por
+bloco é exato, e os testes lentos contra as tabelas continuam passando. Os experimentos ficam como
+estavam. A primeira rodada foi descartada, assim como uma segunda que quebrou ao gravar os metadados
+(tipos do NumPy e do torch que o YAML recusa).
+
+**Resultados** (`outputs/loadtest/20261120-190258`; Apple M4 Pro, 48 GB, MPS, torch 2.14.1; código
+ainda não commitado):
+
+| Cenário | Produto | p50 | p95 | p99 | Throughput |
+|---|---|---|---|---|---|
+| sequencial | `bottle` | 131,6 ms | 132,7 ms | 133,2 ms | 7,6/s |
+| sequencial + mapa | `bottle` | 150,9 ms | 154,1 ms | 154,6 ms | 6,6/s |
+| sequencial | `screw` | 133,3 ms | 138,5 ms | 143,4 ms | 7,5/s |
+| sequencial + mapa | `screw` | 152,8 ms | 155,0 ms | 157,0 ms | 6,5/s |
+| sequencial | `vial` | 119,7 ms | 125,1 ms | 133,3 ms | 8,3/s |
+| sequencial + mapa | `vial` | 171,4 ms | 174,8 ms | 177,9 ms | 5,8/s |
+| 2 clientes | `screw` | 253,3 ms | 268,6 ms | 280,9 ms | 7,8/s |
+| 4 clientes | `screw` | 503,9 ms | 522,7 ms | 523,4 ms | 7,9/s |
+| 8 clientes | `screw` | 1.005,1 ms | 1.008,0 ms | 1.012,9 ms | 7,9/s |
+| troca a cada requisição | os três | 209,4 ms | 214,1 ms | 221,9 ms | 5,4/s |
+
+- **Onde vai o tempo** (medianas, sequencial):
+
+  | Produto | DINOv2 | Busca | Decodificar | Máscara | Checagens |
+  |---|---|---|---|---|---|
+  | `bottle` | 54 ms | 66 ms | 8 ms | — | 1 ms |
+  | `screw` | 55 ms | 66 ms | 6,5 ms | 2,3 ms | 1 ms |
+  | `vial` | 84 ms | 16 ms | 12,6 ms | 2,8 ms | 1,8 ms |
+
+  O `vial` tem imagem maior (grade 65 × 48) e banco menor (sem rotação). O mapa de calor custa de 14 a
+  20 ms, e 39 ms no `vial`, cuja imagem é maior. HTTP e upload somam cerca de 1,5 a 3 ms.
+- **Consulta ao registro:** a etapa "produto" leva 1,1 a 1,2 ms por requisição, e as 200 consultas
+  isoladas deram p50 de 0,62 ms e p99 de 0,81 ms. Consultar a versão `production` a cada requisição
+  sai barato: não precisa de cache com intervalo.
+- **Carregar um produto:** 68 a 70 ms para os bancos de 270 MB (`bottle`, `screw`) e 18 ms para o de
+  46 MB (`vial`), com o registro e os artefatos no disco local. Na primeira vez, 132 ms para o `bottle`.
+  Mesmo trocando de produto a cada requisição, a latência fica em cerca de 210 ms.
+- **Clientes simultâneos:** o throughput não passa de cerca de 7,9 imagens/s, e a latência cresce com a
+  espera no cadeado (870 ms de espera com 8 clientes). Isso mostra a saturação de um processo com uma
+  GPU nesta configuração. Uma fila organizaria a espera, mas o ganho de capacidade com mais workers
+  (D020, "Para escalar") não foi medido: numa GPU só, workers dividiriam o mesmo hardware.
+- **Memória:**
+  - Na GPU, cada banco ocupa o seu tamanho: +272 MB para `bottle` e `screw` e +46 MB para `vial`, além
+    de 84 MB do modelo. Com dois produtos, o máximo é 628 MB alocados.
+  - O pool do driver do MPS ficou em 1.139 MB nas leituras depois dos cenários de uso normal. Depois
+    das 30 trocas, chegou a 2.163 MB: o alocador guarda a memória dos bancos que saíram. São leituras
+    entre cenários, não o pico durante a inferência, que não foi medido. `torch.mps.empty_cache()` depois de tirar um
+    produto devolveria essa memória; não foi feito, porque o uso normal não troca de produto a cada
+    imagem.
+  - A memória residente do processo (`ps`) varia entre 0,85 e 1,57 GB sem acompanhar os bancos. Na
+    memória unificada do Apple Silicon ela não separa CPU e GPU, então as medidas confiáveis são as do
+    MPS.
+- **Decisões nas 679 requisições:** 231 OK, 215 revisão, 233 defeito, nenhuma inválida.
+
+**Revisão externa (Astra):** o Astra recalculou os percentis das 679 requisições nos 14 grupos e
+conferiu que o throughput usa o tempo total de cada cenário. Também rodou os 144 testes, com os lentos
+depois da mudança dos blocos. Os pontos aceitos foram estes:
+1. **A troca não recarregava em todas as requisições.** O cenário começava com `vial` e `screw` na
+   memória; o primeiro `bottle` tirava o `vial`, e o `screw` seguinte já estava carregado (2,15 ms na
+   etapa de produto). Foram 29 recargas em 30. A conclusão se sustenta: sem essa requisição, o p50 vai
+   de 209,42 para 209,45 ms.
+   - **Correção:** uma volta do rodízio sem cronômetro antes do cenário. Assim os dois produtos na
+     memória são sempre os dois últimos enviados, e cada requisição cronometrada carrega o seu banco.
+2. **O servidor medido podia não ser o processo do script.** Qualquer resposta 200 no `/health`
+   liberava o teste, então um serviço já aberto na porta receberia as requisições enquanto o `ps` lia
+   o processo novo.
+   - **Correção:** o `/health` devolve o PID, e o script confere que é o processo que ele iniciou.
+3. **Faltavam a versão e a duração.** O script descartava a versão devolvida pela API, e o alias
+   `production` pode mudar entre rodadas.
+   - **Correção:** `requests.csv` grava a versão de cada requisição, e `summary.csv` grava o tempo
+     total de cada cenário (`wall_s`).
+4. **Faltavam ressalvas no texto.** O pool do MPS são leituras entre cenários, não o pico, e o teste
+   simultâneo mostra saturação, não o ganho de mais workers. As duas frases acima foram corrigidas.
+5. **A comparação dos blocos não tinha dados brutos na pasta da rodada.** Agora o teste de carga a
+   refaz no fim (`chunks.csv`): o `bottle` em produção, uma imagem, cada tamanho de bloco com o pool
+   esvaziado antes. Ele grava também a maior diferença das distâncias em relação ao primeiro tamanho;
+   foi 0 na rodada de conferência.
+
+Os números acima são da rodada `20261120-190258`, anterior às correções e ao commit. A rodada definitiva
+será repetida depois do commit.
+
+**Consequência:** numa máquina, o serviço inspeciona de 6 a 8 imagens por segundo, com p99 abaixo de
+180 ms por imagem com um cliente. A busca é a etapa mais cara nos produtos com rotação, e o DINOv2 nos
+outros. Uma linha mais rápida que isso precisaria das ações de escala do D020, cujo ganho teria de ser
+medido. Os números valem para esta máquina; o hardware vai citado com eles.
+
+**Monografia:** Resultados (desempenho do serviço); Discussão (limite de um processo, custo da
+rotação na busca, memória do MPS).
