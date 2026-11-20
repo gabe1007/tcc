@@ -18,8 +18,9 @@ import pytest
 import torch
 from test_features import FakeBackbone
 
-from tcc.data import index_mvtec_ad
-from tcc.distances import distance_table
+from tcc.data import index_mvtec_ad, index_mvtec_ad_2
+from tcc.distances import distance_table, features_in_blocks
+from tcc.features import extract_features, load_image
 from tcc.reproduce import REPO_ROOT
 from tcc.scoring import image_score, subset_distances
 
@@ -99,6 +100,71 @@ def test_masks_cover_every_query_when_the_category_is_masked(toy_index):
     table = distance_table(FakeBackbone(), "toy", toy_index, config)
     assert table["masks"].shape == (7, 16)
     assert table["masks"].dtype == torch.bool
+
+
+def test_features_in_blocks_match_one_pass(toy_index):
+    """
+    Extracting 2 images at a time gives the same features, in the same
+    order, as extracting all 7 at once (blocks of 2, 2, 2 and 1).
+    """
+    paths = sorted(toy_index["path"])
+    once, grid = extract_features(
+        FakeBackbone(), [load_image(p) for p in paths], resolution=56
+    )
+    blocks, grid_blocks = features_in_blocks(
+        FakeBackbone(), paths, resolution=56, block_size=2
+    )
+    assert grid_blocks == grid
+    assert torch.equal(blocks, once)
+
+
+TOY_2_FILES = [
+    "toy/train/good/000_regular.png",
+    "toy/train/good/001_regular.png",
+    "toy/train/good/002_regular.png",
+    "toy/validation/good/000_regular.png",
+    "toy/test_public/good/000_regular.png",
+    "toy/test_public/good/000_shift_1.png",
+    "toy/test_public/bad/000_regular.png",
+    "toy/test_private/000_regular.png",
+    "toy/test_private_mixed/000_mixed.png",
+]
+
+
+def test_mvtec_ad_2_table_keeps_lighting_and_unlabeled_queries(tmp_path):
+    """
+    With the MVTec AD 2 layout: rows are the training images, then the other
+    splits sorted by name (test_private, test_private_mixed, test_public,
+    validation), with their lighting and object number. Only training images
+    are references: each finds itself in its own column and nowhere else,
+    and no validation, test or unlabeled private image is a column.
+    """
+    rng = np.random.default_rng(0)
+    for name in TOY_2_FILES:
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        image = rng.integers(0, 256, size=(56, 56, 3), dtype=np.uint8)
+        cv2.imwrite(str(path), image)
+    index = index_mvtec_ad_2(tmp_path, include_private=True)
+    table = distance_table(FakeBackbone(), "toy", index.sample(frac=1,
+                           random_state=0), CONFIG)
+
+    assert table["images"] == TOY_2_FILES[:3] + [
+        "toy/test_private/000_regular.png",
+        "toy/test_private_mixed/000_mixed.png",
+        "toy/test_public/bad/000_regular.png",
+        "toy/test_public/good/000_regular.png",
+        "toy/test_public/good/000_shift_1.png",
+        "toy/validation/good/000_regular.png",
+    ]
+    assert table["lightings"] == ["regular"] * 3 + [
+        "regular", "mixed", "regular", "regular", "shift_1", "regular"]
+    assert table["objects"] == [0, 1, 2, 0, 0, 0, 0, 0, 0]
+    assert table["defects"][3:6] == ["unknown", "unknown", "bad"]
+    assert table["n_references"] == 3
+    zero_columns = (table["distances"].abs() < 1e-6).all(dim=2)
+    assert torch.equal(zero_columns[:3], torch.eye(3, dtype=torch.bool))
+    assert not zero_columns[3:].any()
 
 
 TABLES_DIR = REPO_ROOT / "outputs/distances/vits14_672_agnostic"

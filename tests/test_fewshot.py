@@ -13,7 +13,12 @@ import pandas as pd
 import pytest
 import torch
 
-from tcc.fewshot import check_table, run_category, summary_metrics
+from tcc.fewshot import (
+    check_table,
+    query_groups,
+    run_category,
+    summary_metrics,
+)
 
 N_TRAIN, N_GOOD, N_DEFECT = 12, 4, 4
 # alpha = 0.25: k = ceil((N + 1) * 0.75) is 3 > 2 for N = 2 (no conformal
@@ -190,12 +195,15 @@ def test_summary_metrics_are_means_over_seeds(results):
 
 @pytest.mark.parametrize(
     "key, value",
-    [("resolution", 448), ("model", "dinov2_vitb14"), ("masking", True)],
+    [("resolution", 448), ("model", "dinov2_vitb14"), ("masking", True),
+     ("include_private", True)],
 )
 def test_check_table_refuses_another_detector_setting(key, value):
     """
-    A table computed with another resolution, backbone or masking than the
-    config is refused, instead of silently mixing settings.
+    A table computed with another resolution, backbone, masking or set of
+    queries (private sets included or not) than the config is refused,
+    instead of silently mixing settings or leaving the analysis of the
+    private sets empty.
     """
     config = {"model": "dinov2_vits14", "resolution": 672,
               "rotation": "all", "masking": []}
@@ -204,3 +212,115 @@ def test_check_table_refuses_another_detector_setting(key, value):
     table["metadata"][key] = value
     with pytest.raises(AssertionError):
         check_table(table, config, "toy")
+
+
+def test_check_table_refuses_a_table_without_the_private_sets():
+    """
+    A config that asks for the private sets refuses a table saved without
+    them, including the MVTec AD tables, which predate the key: the
+    analysis of the unlabeled stream would otherwise be silently empty.
+    """
+    config = {"model": "dinov2_vits14", "resolution": 672,
+              "rotation": "all", "masking": [], "include_private": True}
+    with pytest.raises(AssertionError):
+        check_table(synthetic_table(), config, "toy")
+
+
+def test_mvtec_ad_tables_keep_their_columns(results):
+    """
+    MVTec AD tables have no validation split and no lighting: the outputs
+    keep the columns of the runs already in the monograph.
+    """
+    scores, metrics, _ = results
+    assert "lighting" not in scores and "object" not in scores
+    assert "far_validation" not in metrics
+
+
+# MVTec AD 2 layout: (split, defect, lighting, object) of each query row
+LIGHTING_ROWS = (
+    [("train", "good", "regular", i) for i in range(8)]
+    + [("validation", "good", "regular", i) for i in range(3)]
+    + [("test_public", d, light, n) for d in ("bad", "good")
+       for n in range(2) for light in ("regular", "shift_1")]
+    + [("test_private", "unknown", "regular", i) for i in range(2)]
+    + [("test_private_mixed", "unknown", "mixed", i) for i in range(2)]
+)
+SHIFTED = [i for i, r in enumerate(LIGHTING_ROWS)
+           if r[2] != "regular" or r[1] == "unknown"]
+
+
+def lighting_table(shift=0.0, validation_shift=0.0):
+    """
+    Distance table in the MVTec AD 2 layout. Defective images are 0.5
+    farther from every reference; `shift` moves the images under other
+    lightings and the unlabeled ones even farther, and `validation_shift`
+    the validation normals.
+    """
+    generator = torch.Generator().manual_seed(0)
+    distances = 0.5 * torch.rand(len(LIGHTING_ROWS), 8, 200,
+                                 generator=generator)
+    for i in range(8):
+        distances[i, i] = 0
+    for i, (_, defect, _, _) in enumerate(LIGHTING_ROWS):
+        if defect == "bad":
+            distances[i] += 0.5
+    distances[SHIFTED] += shift
+    distances[8:11] += validation_shift
+    splits, defects, lightings, objects = map(list, zip(*LIGHTING_ROWS))
+    return {
+        "distances": distances, "masks": None, "grid": (10, 20),
+        "images": [f"toy/{s}/{d}/{n:03d}_{l}.png"
+                   for s, d, l, n in LIGHTING_ROWS],
+        "splits": splits, "defects": defects, "lightings": lightings,
+        "objects": objects, "n_references": 8,
+        "metadata": {"category": "toy"},
+    }
+
+
+def test_query_groups_of_the_lighting_experiment():
+    """
+    Validation normals, test images under the regular lighting, test images
+    under other lightings and the unlabeled private images each get their
+    own group; the unlabeled ones never become "good".
+    """
+    groups = list(query_groups(lighting_table()))
+    assert groups == (
+        ["train_heldout"] * 8 + ["validation_good"] * 3
+        + ["test_defect", "shifted_defect"] * 2
+        + ["test_good", "shifted_good"] * 2
+        + ["unlabeled_regular"] * 2 + ["unlabeled_mixed"] * 2
+    )
+
+
+def test_lighting_metrics_use_only_the_training_lighting():
+    """
+    The metrics and the AUROC only see images under the training lighting:
+    moving the other lightings and the unlabeled images far away changes
+    their scores but no threshold, rate or AUROC. The pooled false alarm
+    rate includes the validation normals, and the scores keep the lighting
+    and object of each image (here the validation normals are moved up so
+    that they all raise an alarm and count in the pooled rate).
+    """
+    config = {"shots": [2, 5], "n_seeds": 3, "n_std": 3, "alpha": 0.25}
+    scores, metrics, auroc = run_category(
+        lighting_table(validation_shift=1.0), config)
+    moved_scores, moved_metrics, moved_auroc = run_category(
+        lighting_table(shift=5.0, validation_shift=1.0), config)
+
+    pd.testing.assert_frame_equal(metrics, moved_metrics)
+    pd.testing.assert_frame_equal(auroc, moved_auroc)
+    shifted = scores["group"].str.startswith(("shifted", "unlabeled"))
+    assert (moved_scores.loc[shifted, "score"]
+            > scores.loc[shifted, "score"] + 4).all()
+
+    row = metrics[(metrics["rule"] == "max")].iloc[0]
+    draw = scores[(scores["shot"] == row["shot"])
+                  & (scores["seed"] == row["seed"])]
+    normal = draw["group"].isin(["train_heldout", "validation_good",
+                                 "test_good"])
+    assert row["far"] == pytest.approx(
+        np.mean(draw.loc[normal, "score"] > row["threshold"]))
+    assert row["far_validation"] == 1.0
+    assert {"lighting", "object"} <= set(scores.columns)
+    assert set(scores.loc[shifted, "lighting"]) == {"shift_1", "regular",
+                                                    "mixed"}

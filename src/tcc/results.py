@@ -1,9 +1,10 @@
 """Summaries and figure style of the few-shot experiment (notebooks 04, 05).
 
 The FAR x miss curve answers "with the best threshold for a given false
-alarm rate, how many defects would pass?". Picking that threshold uses the
-defective images, so the curve is for evaluation only: it is the reference
-against which the calibration rules, which never see defects, are measured.
+alarm rate, how many defects would pass?". That threshold is set by the
+scores of the held-out normal images alone, which a factory never has, so
+the curve is for evaluation only: it is the reference against which the
+calibration rules, which only see the N drawn images, are measured.
 """
 
 from pathlib import Path
@@ -72,8 +73,10 @@ def miss_at_far(
 
     With n normal scores, a rate f allows floor(f * n) alarms, so the
     threshold is the (floor(f * n) + 1)-th largest normal score; any lower
-    threshold would raise one more alarm. Evaluation only: it looks at the
-    defects to pick the best threshold.
+    threshold would raise one more alarm. The threshold depends on the
+    normal scores alone, and, since a lower threshold never misses more
+    defects, it is also the one with the fewest misses at that rate.
+    Evaluation only: it needs the held-out normal images.
     """
     normal = np.sort(normal_scores)[::-1]
     defect = np.sort(defect_scores)
@@ -168,14 +171,21 @@ def rule_against_ideal(
     - far, miss: of the rule.
     - ideal_same_draw: miss rate of the lowest threshold with the false
       alarm rate the rule got in that same draw (miss_at_far).
-    - ideal_at_mean_far: the mean curve (mean_miss_curve) read at the mean
-      false alarm rate of the rule.
+    - mean_curve_at_draw_far: the mean curve (mean_miss_curve) read at the
+      false alarm rate the rule got in each draw.
+    - ideal_at_mean_far: the mean curve read at the mean false alarm rate
+      of the rule.
 
-    miss - ideal_same_draw is what the threshold itself loses in a draw: it
-    is not zero because the rule may sit above the lowest threshold with
-    the same alarms. ideal_same_draw - ideal_at_mean_far is what the spread
-    between draws costs: even ideal thresholds, at false alarm rates that
-    change from draw to draw, average above a curve that bends upward.
+    The distance miss - ideal_at_mean_far splits in three:
+    - miss - ideal_same_draw: what the threshold itself loses in a draw. It
+      is not zero because the rule may sit above the lowest threshold with
+      the same alarms.
+    - ideal_same_draw - mean_curve_at_draw_far: each draw has its own
+      curve. Nonzero when the false alarm rate of a draw goes with how hard
+      that draw is (its curve above or below the mean one).
+    - mean_curve_at_draw_far - ideal_at_mean_far: the false alarm rate
+      changes from draw to draw, and the mean curve is not a straight line
+      (positive where it bends upward).
     """
     draws = {
         key: held_out(draw)
@@ -191,10 +201,16 @@ def rule_against_ideal(
             metrics["far"],
         )
     ]
-    summary = metrics.groupby(["category", "rule", "shot"])[
-        ["far", "miss", "ideal_same_draw"]
-    ].mean().reset_index()
     lines = {key: line for key, line in curve.groupby(["category", "shot"])}
+    metrics["mean_curve_at_draw_far"] = [
+        np.interp(far, lines[key]["far"], lines[key]["miss"])
+        for key, far in zip(
+            zip(metrics["category"], metrics["shot"]), metrics["far"]
+        )
+    ]
+    summary = metrics.groupby(["category", "rule", "shot"])[
+        ["far", "miss", "ideal_same_draw", "mean_curve_at_draw_far"]
+    ].mean().reset_index()
     summary["ideal_at_mean_far"] = [
         np.interp(far, lines[key]["far"], lines[key]["miss"])
         for key, far in zip(
@@ -238,3 +254,78 @@ def defect_share_in_foreground(
             "share": coverage[mask].sum() / coverage.sum(),
         })
     return pd.DataFrame(rows)
+
+
+# Groups of the lighting experiment (tcc.fewshot.query_groups) whose alarms
+# are analyzed per lighting, with their kind of image
+LIGHTING_GROUPS = {
+    "test_good": "good", "shifted_good": "good",
+    "test_defect": "defect", "shifted_defect": "defect",
+    "unlabeled_regular": "unlabeled", "unlabeled_mixed": "unlabeled",
+}
+
+
+def lighting_alarms(
+    scores: pd.DataFrame, metrics: pd.DataFrame, rule: str
+) -> pd.DataFrame:
+    """
+    Probability that each image of the lighting experiment raises an alarm
+    with the threshold of `rule`, over the draws in which the rule has one.
+    One row per (shot, kind, lighting, object): kind is good, defect or
+    unlabeled. Averaged over objects, it gives the false alarm rate (good),
+    one minus the miss rate (defect) and the alarm rate of a production
+    stream (unlabeled) under each lighting.
+    """
+    images = scores[scores["group"].isin(LIGHTING_GROUPS)]
+    thresholds = metrics.loc[metrics["rule"] == rule,
+                             ["category", "shot", "seed", "threshold"]]
+    merged = images.merge(thresholds.dropna(),
+                          on=["category", "shot", "seed"])
+    merged["kind"] = merged["group"].map(LIGHTING_GROUPS)
+    merged["alarm"] = merged["score"] > merged["threshold"]
+    return (merged.groupby(["shot", "kind", "lighting", "object"])["alarm"]
+            .mean().rename("alarm_probability").reset_index())
+
+
+def auroc_by_lighting(scores: pd.DataFrame) -> pd.DataFrame:
+    """
+    AUROC of the test objects within each lighting: normal against
+    defective images under the same lighting, in each draw, averaged over
+    the draws. One row per (shot, lighting). Needs no threshold, so it
+    tells a better separation from a threshold that moved: a lighting that
+    raises every score changes the alarms, not this AUROC.
+    """
+    tests = scores[scores["group"].str.startswith(("test_", "shifted_"))]
+    kind = tests["group"].map(LIGHTING_GROUPS)
+    rows = []
+    for (shot, lighting, _), draw in tests.groupby(
+        ["shot", "lighting", "seed"]
+    ):
+        good = kind[draw.index] == "good"
+        rows.append({
+            "shot": shot,
+            "lighting": lighting,
+            "auroc": auroc(draw.loc[good, "score"].to_numpy(),
+                           draw.loc[~good, "score"].to_numpy()),
+        })
+    return pd.DataFrame(rows).groupby(["shot", "lighting"]).mean().reset_index()
+
+
+def paired_shift(scores: pd.DataFrame) -> pd.DataFrame:
+    """
+    Paired change of the score from the regular lighting to each other
+    lighting, for the same test object in the same draw, averaged over the
+    draws. One row per (shot, kind, object, lighting), kind good or defect:
+    shift (score difference) and relative (difference over the regular
+    score). The regular lighting itself is left out.
+    """
+    tests = scores[scores["group"].str.startswith(("test_", "shifted_"))]
+    tests = tests.assign(kind=tests["group"].map(LIGHTING_GROUPS))
+    keys = ["shot", "seed", "kind", "object"]
+    regular = tests.loc[tests["lighting"] == "regular", keys + ["score"]]
+    other = tests[tests["lighting"] != "regular"].merge(
+        regular, on=keys, suffixes=("", "_regular"), validate="many_to_one")
+    other["shift"] = other["score"] - other["score_regular"]
+    other["relative"] = other["shift"] / other["score_regular"]
+    return (other.groupby(["shot", "kind", "object", "lighting"])
+            [["shift", "relative"]].mean().reset_index())

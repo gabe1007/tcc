@@ -38,8 +38,8 @@ O Estágio 5 é o mais apertado: manter serving e monitoramento enxutos.
   `notebooks/`, `tests/`, `docs/`. Ambiente com uv, Python 3.12 e versões exatas (`uv sync`).
 - MVTec AD completo em `data/mvtec_ad/` (15 categorias, 4,9 GB). Contagens conferidas: 3.629 normais de
   treino, 467 normais e 1.258 defeituosas no teste.
-- MVTec AD 2 ainda não baixado (30,4 GB no total). Baixar só os cenários necessários quando chegar o
-  experimento de iluminação; os menores são `vial` (0,77 GB) e `fruit_jelly` (1,2 GB).
+- MVTec AD 2: só o cenário `vial` (0,77 GB) baixado, em `data/mvtec_ad_2/vial/` (D015). Os outros
+  cenários ficam como extensão possível.
 - Pesquisa bibliográfica em `docs/pesquisa_bibliografica.md` (papers, datasets, lacuna, BibTeX).
   Respeitar as marcações de verificação: referências marcadas como não verificadas devem ser conferidas
   antes de entrar na monografia.
@@ -55,7 +55,7 @@ O Estágio 5 é o mais apertado: manter serving e monitoramento enxutos.
 4. ~~**Propor as categorias**~~ (25/10/2026): `bottle` e `screw` + um cenário do MVTec AD 2; confirmar após
    a reprodução (ver D005).
 
-## Estágio 3 (em andamento, 15/11/2026)
+## Estágio 3 (concluído em 15/11/2026; próximo: Estágio 4, cadastro de produto)
 
 Feito em partes, cada uma com testes, injeção de bugs (D008) e registro no `docs/decisoes.md`:
 1. ~~Distâncias por par de imagens~~ (D007, `scoring.py`).
@@ -66,14 +66,17 @@ Feito em partes, cada uma com testes, injeção de bugs (D008) e registro no `do
    `outputs/figures/`.
 6. ~~Ablação da rotação em `screw`~~ (D013, `06_rotation_ablation`): hipótese de que a rotação esconde
    `manipulated_front` refutada; a rotação é indispensável em peças que giram.
+7. ~~Iluminação no `vial` (MVTec AD 2)~~ (D015, D016; notebooks `07_vial_overview` e
+   `08_lighting_vial`): `shift_1` e `shift_4` levam a FAR a 22–31% em qualquer N; a máscara protege
+   contra exposição. MVTec AD 2 em `data/mvtec_ad_2/vial/`.
 
 ## Dados
 
 - **MVTec AD** (Bergmann et al., CVPR 2019): `train/good` só tem imagens normais; `test/` tem normais
   (`good`) e defeituosas por tipo; `ground_truth/` tem máscaras por pixel dos defeitos.
 - **MVTec AD 2** (Heckler-Kram et al., IJCV 2026): 8 cenários (can, fabric, fruit_jelly, rice,
-  sheet_metal, vial, wallplugs, walnuts). O teste público inclui iluminações ausentes no treino; só ele tem
-  anotações públicas. Os testes privados só são avaliados no servidor oficial.
+  sheet_metal, vial, wallplugs, walnuts). O teste público fotografa cada objeto sob 7 luzes (só a `regular`
+  aparece no treino); só ele tem anotações públicas. Os testes privados só são avaliados no servidor oficial.
 - **Licença CC BY-NC-SA 4.0** (ambos): uso acadêmico ok, comercial não.
   - Nunca versionar imagens ou artefatos derivados delas (bancos de memória, embeddings) no Git.
   - Citar os papers dos datasets na monografia.

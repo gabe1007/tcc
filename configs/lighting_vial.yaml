@@ -1,0 +1,29 @@
+# Lighting experiment (D015, D016) on MVTec AD 2 vial. Same detector as the
+# MVTec AD experiments (ViT-S/14, 672 px), with the per-product choices made
+# on the training normals only (D015): no rotation (the vial is fixed in the
+# image plane) and the PCA background mask (compared without it through
+# --no-masks, from the same table).
+
+dataset: mvtec_ad_2
+# Unlabeled private splits as extra queries: regular vs mixed lighting
+include_private: true
+
+model: dinov2_vits14
+resolution: 672
+rotation: []
+masking: [vial]
+
+categories: [vial]
+
+distances_dir: outputs/distances/vits14_672_lighting
+
+shots: [1, 2, 4, 5, 8, 10, 16, 20]
+n_seeds: 500
+
+n_std: 3
+alpha: 0.1
+
+output_dir: outputs/fewshot
+
+mlflow_dir: outputs/mlflow
+mlflow_experiment: fewshot_calibration

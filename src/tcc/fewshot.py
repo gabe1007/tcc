@@ -7,12 +7,19 @@ the false alarm rate on normal images never drawn (rest of train/good and
 test/good) and the miss rate on the defective test images. Defective
 images are only used to measure: thresholds never see them.
 
+With MVTec AD 2 tables (lighting experiment, D016), the same is measured
+under the training lighting, and every other image (other lightings,
+unlabeled private splits) is scored for the analysis in the notebooks.
+The background mask of the table can be turned off (use_masks: false or
+--no-masks): it is applied after the search, so the same table serves both.
+
 Results go to outputs/fewshot/<date-time>/ (CSVs, config, metadata) and to
 one MLflow run (summary metrics, with that folder as artifacts).
 
 Usage:
     uv run python -m tcc.fewshot configs/fewshot_calibration.yaml
     uv run python -m tcc.fewshot configs/... --categories bottle
+    uv run python -m tcc.fewshot configs/lighting_vial.yaml --no-masks
 """
 
 import argparse
@@ -54,28 +61,60 @@ def thresholds(calibration: np.ndarray, config: dict) -> dict:
     }
 
 
+def query_groups(table: dict) -> np.ndarray:
+    """
+    Role of each query image when it is not drawn:
+    - train_heldout: normal training image.
+    - validation_good: normal validation image (MVTec AD 2).
+    - test_good, test_defect: test image under the training lighting (all
+      of MVTec AD; the regular lighting of test_public in MVTec AD 2).
+    - shifted_good, shifted_defect: test image under another lighting.
+    - unlabeled_regular, unlabeled_mixed: private test images without
+      labels (test_private, test_private_mixed); they may hold defects.
+    """
+    splits = np.array(table["splits"])
+    defects = np.array(table["defects"])
+    lightings = np.array(table.get("lightings", ["regular"] * len(splits)))
+    label = np.where(defects == "good", "good", "defect")
+    test = np.isin(splits, ["test", "test_public"])
+    group = np.full(len(splits), "", dtype=object)
+    group[splits == "train"] = "train_heldout"
+    group[splits == "validation"] = "validation_good"
+    regular = test & (lightings == "regular")
+    group[regular] = np.char.add("test_", label[regular])
+    group[test & ~regular] = np.char.add("shifted_", label[test & ~regular])
+    group[splits == "test_private"] = "unlabeled_regular"
+    group[splits == "test_private_mixed"] = "unlabeled_mixed"
+    assert (group != "").all(), f"unknown splits: {set(splits[group == ''])}"
+    normal_only = np.isin(splits, ["train", "validation"])
+    assert (defects[normal_only] == "good").all()
+    return group
+
+
 def run_category(table: dict, config: dict):
     """
     Every draw of one category. Returns three DataFrames:
-    - scores: one row per (shot, seed, image), with its group: calibration
-      (drawn, leave-one-out score), train_heldout (normal training image not
-      drawn), test_good or test_defect (score with the bank of the draw).
+    - scores: one row per (shot, seed, image), with its group (query_groups,
+      or calibration when drawn: leave-one-out score; the others are scored
+      with the bank of the draw), and its lighting and object when the
+      table has them (MVTec AD 2).
     - metrics: one row per (shot, seed, rule) with N >= 2: threshold, false
-      alarm rate on train_heldout, test_good and both, and miss rate. NaN
-      where the rule has no threshold.
-    - auroc: one row per (shot, seed), on the test split, to compare with
-      the literature.
+      alarm rate on train_heldout, test_good, validation_good (when there
+      is one) and all of them, and miss rate on test_defect. Only images
+      under the training lighting: the other lightings and the unlabeled
+      images are analyzed from the scores. NaN where the rule has no
+      threshold.
+    - auroc: one row per (shot, seed), on test_good and test_defect, to
+      compare with the literature.
     """
     n_references = table["n_references"]
     splits = np.array(table["splits"])
     defects = np.array(table["defects"])
     assert (splits[:n_references] == "train").all()
-    assert (splits[n_references:] == "test").all()
-    base_group = np.where(
-        splits == "train",
-        "train_heldout",
-        np.where(defects == "good", "test_good", "test_defect"),
-    )
+    assert (splits[n_references:] != "train").all()
+    base_group = query_groups(table)
+    extra = {key[:-1]: table[key] for key in ("lightings", "objects")
+             if key in table}
     category = table["metadata"]["category"]
 
     scores_frames, metric_rows, auroc_rows = [], [], []
@@ -97,10 +136,11 @@ def run_category(table: dict, config: dict):
                 "image": table["images"],
                 "group": group,
                 "defect": defects,
+                **extra,
                 "score": scores,
             }))
 
-            test = splits == "test"
+            test = np.isin(group, ["test_good", "test_defect"])
             auroc_rows.append({
                 "category": category, "shot": shot, "seed": seed,
                 "auroc": 100 * roc_auc_score(
@@ -112,6 +152,8 @@ def run_category(table: dict, config: dict):
                 "far_train": scores[group == "train_heldout"],
                 "far_test": scores[group == "test_good"],
             }
+            if (group == "validation_good").any():
+                normals["far_validation"] = scores[group == "validation_good"]
             normals["far"] = np.concatenate(list(normals.values()))
             for rule, threshold in thresholds(calibration, config).items():
                 row = {"category": category, "shot": shot, "seed": seed,
@@ -145,6 +187,10 @@ def check_table(table: dict, config: dict, category: str):
     for key in ("rotation", "masking"):
         expected = applies_to(config[key], category)
         assert metadata[key] == expected, f"{category}: {key} differs"
+    # Tables of MVTec AD were saved before this key existed: no private sets
+    private = metadata.get("include_private", False)
+    assert private == config.get("include_private", False), (
+        f"{category}: include_private differs")
 
 
 def summary_metrics(metrics: pd.DataFrame, auroc: pd.DataFrame) -> dict:
@@ -185,7 +231,7 @@ def log_to_mlflow(run_dir: Path, config: dict, metrics: dict, metadata: dict):
     mlflow.set_experiment(name)
 
     keys = ("model", "resolution", "categories", "shots", "n_seeds",
-            "n_std", "alpha", "distances_dir")
+            "n_std", "alpha", "distances_dir", "use_masks")
     with mlflow.start_run(run_name=run_dir.name):
         mlflow.log_params({key: config[key] for key in keys})
         mlflow.log_params({
@@ -204,11 +250,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("config", type=Path)
     parser.add_argument("--categories", nargs="+")
+    parser.add_argument("--no-masks", action="store_true",
+                        help="ignore the background masks of the tables")
     args = parser.parse_args()
 
     config = yaml.safe_load(args.config.read_text())
     if args.categories:
         config["categories"] = args.categories
+    if args.no_masks:
+        config["use_masks"] = False
+    config.setdefault("use_masks", True)
 
     run_dir = REPO_ROOT / config["output_dir"]
     run_dir /= datetime.now().strftime("%Y%m%d-%H%M%S")
@@ -221,6 +272,8 @@ def main():
         path = REPO_ROOT / config["distances_dir"] / f"{category}.pt"
         table = torch.load(path, weights_only=True)
         check_table(table, config, category)
+        if not config["use_masks"]:
+            table["masks"] = None
         tables_metadata[category] = table["metadata"]
         results.append(run_category(table, config))
         print(f"{category}: done in {time.time() - start:.0f} s", flush=True)

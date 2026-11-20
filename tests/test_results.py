@@ -16,10 +16,13 @@ from sklearn.metrics import roc_auc_score
 
 from tcc.results import (
     auroc,
+    auroc_by_lighting,
     by_defect_type,
     defect_share_in_foreground,
+    lighting_alarms,
     mean_miss_curve,
     miss_at_far,
+    paired_shift,
     rule_against_ideal,
 )
 
@@ -160,7 +163,11 @@ def test_rule_against_ideal_separates_threshold_and_spread():
     Rule "a": threshold 10.5 in seed 0 (FAR 0, miss 0.75) and 8 in seed 1
     (FAR 0.2, miss 0.25). Each is on the curve of its own draw, so the
     threshold loses nothing; but the mean (FAR 0.1, miss 0.5) is 0.375
-    above the mean curve at FAR 0.1: the cost of the spread between draws.
+    above the mean curve at FAR 0.1, from the spread between draws. Of
+    that, the mean curve at the FAR of each draw (0.75 and 0.125, mean
+    0.4375) gives 0.3125 for the bend of the mean curve, and 0.0625 comes
+    from the draws: seed 1, at FAR 0.2, is harder than the mean (0.25
+    against 0.125).
 
     Rule "b": threshold 9.6 in both draws (FAR 0.1, miss 0.5). The ideal
     threshold with that FAR is 9 (miss 0 and 0.25): the threshold itself
@@ -183,10 +190,10 @@ def test_rule_against_ideal_separates_threshold_and_spread():
     assert list(table.index) == ["a", "b"]
     assert table.loc["a"].drop(["category", "shot"]).to_dict() == pytest.approx(
         {"far": 0.1, "miss": 0.5, "ideal_same_draw": 0.5,
-         "ideal_at_mean_far": 0.125})
+         "mean_curve_at_draw_far": 0.4375, "ideal_at_mean_far": 0.125})
     assert table.loc["b"].drop(["category", "shot"]).to_dict() == pytest.approx(
         {"far": 0.1, "miss": 0.5, "ideal_same_draw": 0.125,
-         "ideal_at_mean_far": 0.125})
+         "mean_curve_at_draw_far": 0.125, "ideal_at_mean_far": 0.125})
 
 
 def test_defect_share_in_foreground(tmp_path):
@@ -218,3 +225,94 @@ def test_defect_share_in_foreground(tmp_path):
     shares = defect_share_in_foreground(table, root=tmp_path)
     assert shares["image"].tolist() == table["images"][1:]
     assert shares["share"].tolist() == pytest.approx([1.0, 0.0, 0.5])
+
+
+def lighting_scores(rows):
+    """
+    Scores of the lighting experiment from (seed, group, lighting, object,
+    score) tuples, all with category toy and N = 2.
+    """
+    return pd.DataFrame(
+        [{"category": "toy", "shot": 2, "seed": seed, "group": group,
+          "lighting": lighting, "object": number, "score": score}
+         for seed, group, lighting, number, score in rows])
+
+
+def test_lighting_alarms_per_image_and_lighting():
+    """
+    Thresholds of the max rule: 1.0 in seed 0 and 2.0 in seed 1. Another
+    rule is ignored, and so is seed 2, which has no threshold: counting it
+    would lower the shift_1 probability to 2/3. The normal object 0 alarms
+    in both draws under shift_1 (1.5 > 1.0, 2.5 > 2.0) and in none under
+    the regular lighting; the defect alarms in seed 0 only (in seed 1 its
+    score equals the threshold, which is not an alarm); the unlabeled image
+    in seed 1 only.
+    """
+    scores = lighting_scores([
+        (0, "test_good", "regular", 0, 0.5), (1, "test_good", "regular", 0, 1.5),
+        (0, "shifted_good", "shift_1", 0, 1.5),
+        (1, "shifted_good", "shift_1", 0, 2.5),
+        (0, "test_defect", "regular", 0, 1.2),
+        (1, "test_defect", "regular", 0, 2.0),
+        (0, "unlabeled_mixed", "mixed", 7, 0.9),
+        (1, "unlabeled_mixed", "mixed", 7, 2.1),
+        (0, "calibration", "regular", 3, 9.0),
+        (2, "shifted_good", "shift_1", 0, 0.1),
+    ])
+    metrics = pd.DataFrame(
+        [("max", 0, 1.0), ("max", 1, 2.0), ("max", 2, np.nan),
+         ("mean_std", 0, 99.0)],
+        columns=["rule", "seed", "threshold"],
+    ).assign(category="toy", shot=2)
+    table = lighting_alarms(scores, metrics, "max").set_index(
+        ["kind", "lighting", "object"])["alarm_probability"]
+    assert table.to_dict() == {
+        ("defect", "regular", 0): 0.5,
+        ("good", "regular", 0): 0.0,
+        ("good", "shift_1", 0): 1.0,
+        ("unlabeled", "mixed", 7): 0.5,
+    }
+
+
+def test_paired_shift_compares_the_same_object_in_the_same_draw():
+    """
+    Normal object 0: 1.0 -> 1.5 in seed 0 and 2.0 -> 2.0 in seed 1, so a
+    mean shift of 0.25 and a mean relative shift of 0.25. Defective object 0
+    (another object, despite the same number): 4.0 -> 2.0, so -2.0 and
+    -0.5. The regular lighting is not a row of its own.
+    """
+    scores = lighting_scores([
+        (0, "test_good", "regular", 0, 1.0), (0, "shifted_good", "shift_1", 0, 1.5),
+        (1, "test_good", "regular", 0, 2.0), (1, "shifted_good", "shift_1", 0, 2.0),
+        (0, "test_defect", "regular", 0, 4.0),
+        (0, "shifted_defect", "shift_1", 0, 2.0),
+    ])
+    table = paired_shift(scores).set_index(["kind", "object", "lighting"])
+    assert table.loc[("good", 0, "shift_1"), "shift"] == pytest.approx(0.25)
+    assert table.loc[("good", 0, "shift_1"), "relative"] == pytest.approx(0.25)
+    assert table.loc[("defect", 0, "shift_1"), "shift"] == pytest.approx(-2.0)
+    assert table.loc[("defect", 0, "shift_1"), "relative"] == pytest.approx(-0.5)
+    assert len(table) == 2
+
+
+def test_auroc_by_lighting_within_each_lighting_and_draw():
+    """
+    Under the regular lighting, the defect (2.0) is above the normal (1.0)
+    in seed 0 and below it (0.5 < 1.0) in seed 1: AUROC 0.5. Under shift_1
+    every score rises, but the defect stays above the normal of its own
+    draw: AUROC 1. Pooling the draws would compare the defect of seed 0
+    (4.0) with the normal of seed 1 (5.0) and give 0.75. Unlabeled and
+    calibration images do not count.
+    """
+    scores = lighting_scores([
+        (0, "test_good", "regular", 0, 1.0), (0, "test_defect", "regular", 0, 2.0),
+        (1, "test_good", "regular", 0, 1.0), (1, "test_defect", "regular", 0, 0.5),
+        (0, "shifted_good", "shift_1", 0, 3.0),
+        (0, "shifted_defect", "shift_1", 0, 4.0),
+        (1, "shifted_good", "shift_1", 0, 5.0),
+        (1, "shifted_defect", "shift_1", 0, 5.5),
+        (0, "unlabeled_mixed", "regular", 7, 0.1),
+        (0, "calibration", "regular", 3, 9.0),
+    ])
+    table = auroc_by_lighting(scores).set_index("lighting")["auroc"]
+    assert table.to_dict() == {"regular": 0.5, "shift_1": 1.0}

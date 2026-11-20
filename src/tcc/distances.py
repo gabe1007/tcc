@@ -1,11 +1,13 @@
 """Per-reference distance tables of the few-shot experiments (D007, D009).
 
-For one category, every query image (all of train/good, then all of test)
-is compared with every reference image (all of train/good, with its
-rotations): distances[q, r, p] is the cosine distance of patch p of query q
-to its nearest patch in reference r. The bank of any random draw, and the
-leave-one-out bank of each calibration image, is then a min over columns
-(tcc.scoring.subset_distances), with no new search.
+For one category, every query image (all of train/good, then every other
+split: test for MVTec AD; validation, test_public and, on request, the
+unlabeled private splits for MVTec AD 2) is compared with every reference
+image (all of train/good, with its rotations): distances[q, r, p] is the
+cosine distance of patch p of query q to its nearest patch in reference r.
+The bank of any random draw, and the leave-one-out bank of each calibration
+image, is then a min over columns (tcc.scoring.subset_distances), with no
+new search.
 
 Usage:
     uv run python -m tcc.distances configs/fewshot_calibration.yaml
@@ -21,7 +23,7 @@ import pandas as pd
 import torch
 import yaml
 
-from tcc.data import index_mvtec_ad
+from tcc.data import index_mvtec_ad, index_mvtec_ad_2
 from tcc.features import (
     DINOV2_REPO,
     ROTATION_ANGLES,
@@ -54,27 +56,54 @@ def reference_views(model, paths, rotation: bool, resolution: int):
             print(f"  {i}/{len(paths)} references, {elapsed:.0f} s", flush=True)
 
 
+def features_in_blocks(model, paths, resolution: int, block_size: int = 32):
+    """
+    Features of many images, loading and extracting block_size images at a
+    time: only one block of decoded images is in memory, not all of them.
+    """
+    blocks, grids = [], set()
+    for start in range(0, len(paths), block_size):
+        images = [load_image(p) for p in paths[start:start + block_size]]
+        features, grid = extract_features(model, images, resolution)
+        blocks.append(features)
+        grids.add(grid)
+    assert len(grids) == 1, f"images with different grids: {grids}"
+    return torch.cat(blocks), grids.pop()
+
+
+def image_name(path: Path, category: str) -> str:
+    """
+    Path of the image from its category folder on, e.g.
+    "vial/test_public/good/000_regular.png" or "bottle/test/good/000.png".
+    """
+    parts = path.parts
+    start = len(parts) - 1 - parts[::-1].index(category)
+    return "/".join(parts[start:])
+
+
 def distance_table(model, category: str, index: pd.DataFrame, config: dict):
     """
     Distance table of one category, with what is needed to read it.
 
-    Queries are train/good in sorted order followed by test in sorted order.
-    References are train/good in the same order, so query i < n_references
-    is reference i, and its leave-one-out bank leaves column i out. Test
-    images, normal or defective, are only queries: they never enter a bank.
-    The background mask, when the category uses it, is computed for every
-    query, as it would be for every incoming image in production.
+    Queries are train/good in sorted order followed by every other split,
+    sorted by split and path. References are train/good in the same order,
+    so query i < n_references is reference i, and its leave-one-out bank
+    leaves column i out. The other images, normal, defective or unlabeled,
+    are only queries: they never enter a bank. The background mask, when the
+    category uses it, is computed for every query, as it would be for every
+    incoming image in production. Lighting and object number are kept when
+    the index has them (MVTec AD 2).
     """
     device = next(model.parameters()).device
     resolution = config["resolution"]
     rows = index[index["category"] == category]
     train = rows[rows["split"] == "train"].sort_values("path")
-    test = rows[rows["split"] == "test"].sort_values("path")
+    others = rows[rows["split"] != "train"].sort_values(["split", "path"])
     assert (train["defect"] == "good").all(), "train must hold normals only"
-    queries = pd.concat([train, test], ignore_index=True)
+    queries = pd.concat([train, others], ignore_index=True)
 
-    query_features, grid = extract_features(
-        model, [load_image(p) for p in queries["path"]], resolution
+    query_features, grid = features_in_blocks(
+        model, list(queries["path"]), resolution
     )
     masks = None
     if applies_to(config["masking"], category):
@@ -89,15 +118,19 @@ def distance_table(model, category: str, index: pd.DataFrame, config: dict):
         resolution,
     )
     distances = pairwise_patch_distances(query_features, references, device)
-    return {
+    table = {
         "distances": distances,  # (n_queries, n_references, n_patches)
         "masks": masks,  # (n_queries, n_patches) bool, or None
         "grid": grid,
-        "images": ["/".join(p.parts[-4:]) for p in queries["path"]],
+        "images": [image_name(p, category) for p in queries["path"]],
         "splits": list(queries["split"]),
         "defects": list(queries["defect"]),
         "n_references": len(train),
     }
+    if "lighting" in queries:
+        table["lightings"] = list(queries["lighting"])
+        table["objects"] = [int(n) for n in queries["object"]]
+    return table
 
 
 def main():
@@ -123,7 +156,13 @@ def main():
 
     device = select_device()
     model = load_model(config["model"], device)
-    index = index_mvtec_ad()
+    # MVTec AD by default; MVTec AD 2 with its optional unlabeled splits
+    if config.get("dataset", "mvtec_ad") == "mvtec_ad_2":
+        index = index_mvtec_ad_2(
+            include_private=config.get("include_private", False)
+        )
+    else:
+        index = index_mvtec_ad()
 
     for category in config["categories"]:
         path = output_dir / f"{category}.pt"
@@ -139,6 +178,8 @@ def main():
             "resolution": config["resolution"],
             "rotation": applies_to(config["rotation"], category),
             "masking": applies_to(config["masking"], category),
+            "dataset": config.get("dataset", "mvtec_ad"),
+            "include_private": config.get("include_private", False),
             "git_commit": git("rev-parse", "HEAD"),
             "git_dirty": dirty,
             "dinov2_repo": DINOV2_REPO,

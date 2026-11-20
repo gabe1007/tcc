@@ -575,3 +575,177 @@ nada foi rodado de novo, só a análise mudou.
 **Monografia:** Resultados (tabela das duas parcelas; tipos de defeito com FAR fixa; AUROC por tipo na
 ablação); Discussão (estabilidade do limiar entre cadastros como o problema central da calibração com
 poucas imagens; hipóteses descartadas para o `manipulated_front`).
+
+## D015 — MVTec AD 2 `vial`: dados e análise exploratória para o experimento de iluminação (15/11/2026)
+
+**Contexto:** cenário `vial` (0,77 GB) baixado pelo Gabriel da página oficial da MVTec (formulário e
+aceite da licença CC BY-NC-SA 4.0).
+
+**Dados:**
+- O arquivo foi extraído com uma pasta a mais (`vial/vial/...`), que foi movida para
+  `data/mvtec_ad_2/vial/`, o caminho do README.
+- **A pendência da pesquisa bibliográfica ("os nomes do TEST_public indicam a luz?") se resolveu:**
+  indicam. Os arquivos são `<frasco>_<luz>.png`, e o `test_public` fotografa **cada frasco sob as 7
+  luzes** (`regular`, `overexposed`, `underexposed`, `shift_1` a `shift_4`). O treino (291) e a
+  validação (41) têm só a luz `regular`. O plano B (Eyecandies ou perturbações sintéticas) não é
+  necessário.
+- `test_private` e `test_private_mixed` (276 cada) não têm rótulos e ficam fora do índice
+  (`index_mvtec_ad_2` em `src/tcc/data.py`, com as colunas `lighting` e `object`; testes em
+  `tests/test_data_2.py`, incluindo o desenho pareado).
+
+**Análise exploratória** (notebook `07_vial_overview`):
+- `underexposed` escurece (brilho −22,7 em 255), `overexposed` clareia (+7,8), e as quatro `shift`
+  quase não mudam o brilho médio (+0,2 a +2,4): mudam reflexos e sombras.
+- O frasco fica fixo no plano da imagem (correlação entre pares de 0,90; contorno nítido na média), mas
+  a etiqueta muda de posição: leitura da figura, o frasco gira em torno do próprio eixo.
+- Nenhum defeito fica diluído a 448 ou 672 px (área mediana de 1,1% da imagem). Grade a 672 px: 48 × 65.
+- A máscara de fundo por PCA cobre o frasco, a tampa e a barra do suporte, com 40,5% a 43,0% de
+  primeiro plano nas 291 normais de treino.
+
+**Problema de protocolo encontrado na revisão (Fable):** a primeira versão deste registro justificava a
+máscara com "mantém 100% da área de todos os 105 defeitos" e com a estabilidade nas luzes do teste.
+Usar imagens defeituosas (ou de teste) para escolher uma configuração fere o protocolo. Corrigido: a
+seção 6 do notebook 07 separa a base da decisão (normais de treino, 6a), uma observação (normais do
+teste por luz, 6b) e uma validação posterior declarada como tal (defeitos, 6c).
+
+**Limitação:** só **5 frascos normais** por luz no teste. Num único sorteio, a FAR de uma luz só pode
+ser 0%, 20%, 40%... Os sorteios variam o banco e o limiar, mas não acrescentam frascos. A unidade de
+análise são os 5 frascos, não os sorteios: com 5 pares, nenhum teste estatístico tem poder.
+
+**Decisões** (tomadas com o Gabriel, revisadas pelo Fable, registradas antes de olhar qualquer score do
+teste; todas se apoiam só em imagens normais de treino ou validação):
+- **Continuar só com o `vial`.** Outros cenários têm mais normais no teste público (Can 72, Wall Plugs
+  60, Walnuts 60; Tabela IV do paper do MVTec AD 2), mas cada um custa um download e uma análise a mais,
+  e o Estágio 4 está atrasado. Fica como extensão possível.
+- **Medidas, além da FAR por luz:** o aumento pareado do score de cada frasco da luz `regular` para cada
+  luz nova, também nos 15 frascos defeituosos (20 objetos para a pergunta "quanto a luz desloca o
+  score"), e a probabilidade de alarme de cada frasco normal ao longo dos sorteios. Reportar tamanho de
+  efeito, sem p-valor.
+- **Rotação das referências desligada.** O frasco fica fixo no plano da imagem nas normais de treino, e
+  a rotação no plano não reproduz o giro em torno do eixo vertical (regra do D013).
+- **Máscara ligada, com uma comparação sem máscara.** A máscara entra só depois da busca, então os dois
+  casos saem da mesma tabela.
+- **Normais de referência (luz do treino):** treino não sorteado, validação (41) e os 5 frascos do teste
+  na luz `regular`, com a FAR separada por fonte, como no notebook 04.
+- **Conjuntos privados incluídos** como consultas sem rótulo (decisão de 15/11, ver D016).
+
+**Monografia:** Metodologia (dados do MVTec AD 2 e desenho pareado); Limitações (5 frascos normais por
+luz).
+
+## D016 — Experimento de iluminação no `vial` (15/11/2026)
+
+**Implementação** (o código do MVTec AD continua idêntico; as tabelas de `bottle` e `screw` passam no
+teste lento contra a reprodução):
+- `index_mvtec_ad_2(include_private=True)` acrescenta `test_private` e `test_private_mixed` com
+  `defect = "unknown"`: podem conter defeitos e nunca contam como normais.
+- `distances.py`: as consultas são o treino seguido de todos os outros splits. As features são extraídas
+  em blocos de 32 imagens (as 1.024 imagens de 1400 × 1900 não cabem decodificadas de uma vez com
+  folga). O nome da imagem passa a ser contado a partir da pasta da categoria, porque os arquivos
+  privados ficam um nível mais raso. A tabela guarda a luz e o número do objeto.
+- `fewshot.py`: grupos por papel (`query_groups`). As métricas oficiais (FAR por fonte, defeitos não
+  detectados, AUROC) usam só a luz do treino, e as outras luzes e os conjuntos sem rótulo ficam nos
+  scores para a análise. A máscara pode ser desligada (`--no-masks`) sobre a mesma tabela.
+- `results.py`: `lighting_alarms` (probabilidade de alarme por imagem e luz) e `paired_shift` (mudança
+  do score do mesmo objeto, da luz `regular` para as outras).
+- Verificação: testes novos em `test_data_2`, `test_distances`, `test_fewshot` e `test_results` (86
+  rápidos no total). Injeção de bugs: 21. Três passaram na primeira rodada e mostraram exemplos de teste
+  fracos (normais da validação que nunca alarmavam; nenhum score igual ao limiar; um sorteio sem limiar
+  num frasco que não alarma). Os exemplos foram corrigidos. Resta uma mutação equivalente (filtrar as
+  imagens de calibração, que o agrupamento já descarta), e as outras 20 são detectadas.
+
+**Execução:** tabela `outputs/distances/vits14_672_lighting/vial.pt` (1.024 consultas × 291 referências
+× 3.120 patches, 3,5 GB, 12,2 min). Experimentos `outputs/fewshot/20261115-183214` (com máscara) e
+`20261115-183306` (sem máscara), 500 seeds. As três execuções rodaram com o código desta entrada ainda
+sem commit (`git_dirty: true`, commit base `de85ccb`). `distances.py` e `fewshot.py` não mudaram depois
+das execuções, então o commit que fecha esta etapa contém o código que gerou os números. Análise no
+notebook `08_lighting_vial`.
+
+**Resultados** (tamanhos de efeito em 5 frascos normais e 15 defeituosos; regra do máximo):
+- **Na luz do treino, os achados de N se repetem:** FAR abaixo de 1/(N + 1) em todos os N (4,2% contra
+  4,8% com N = 20). Só nas 41 normais da validação ela passa um pouco do limite (6,4% contra 4,8% com
+  N = 20). Não foi testado se a validação difere do treino.
+- **O detector é mais fraco que no MVTec AD:** AUROC de 83,9 a 92,9, e cerca de 48% dos defeitos passam
+  na própria luz do treino.
+- **`shift_1` e `shift_4` quebram o limiar:** FAR de 23% a 31% em todos os N (com N = 20: 30,8% e 24,4%,
+  contra 1,4% na luz `regular`), que não cai com N. Na conformal com N = 20: 68,9% e 61,2%. Todos os 5
+  frascos disparam. As outras quatro luzes ficam dentro do limite com a máscara (1,8% a 4,4% com N = 20).
+- **A luz desloca o score das normais muito mais que o dos defeitos:** sob `shift_1`, +29,7% contra
+  +6,6%; sob `shift_4`, +27,4% contra +4,1%. A luz nova faz frascos normais parecerem anômalos.
+- **A máscara protege contra a exposição:** sem ela, a FAR sob `underexposed` vai a 60% (N = 20, contra
+  4,4%). Contra `shift_1` e `shift_4` ela não faz diferença: a mudança está no próprio frasco.
+- **No fluxo sem rótulos, a taxa de alarmes muda pouco:** de 43–44% (luz do treino) para 46–50% (luzes
+  misturadas). Os conjuntos têm 198 defeituosas em 276 (Tabela IV do paper), que alarmam em qualquer luz.
+
+**Consequências:**
+- **H2 confirmada para duas das seis luzes.** O limiar calibrado no cadastro não sobrevive a qualquer
+  mudança de luz, e acrescentar imagens da mesma luz não resolve. Para a produção, isso significa
+  recalibrar (ou recadastrar) quando a luz muda, e por isso a mudança precisa ser detectada.
+- **Para o Estágio 5:** a taxa de alarmes sozinha é um sinal fraco quando há muitos defeitos. Devem ser
+  mais sensíveis a distribuição dos scores ou os embeddings (a testar), conforme o CLAUDE.md já previa.
+- **Para o cadastro (Estágio 4):** a máscara de fundo é uma defesa barata contra mudanças de exposição e
+  pode virar padrão quando cobre o produto nas normais de treino (critério do D015).
+
+**Monografia:** Resultados (iluminação: tabela por luz, figura `08_far_by_lighting.png`, deslocamento
+pareado, máscara); Discussão (por que mais imagens não protegem contra a luz nova; monitoramento);
+Limitações (5 frascos; uma só categoria do MVTec AD 2).
+
+## D017 — Revisão externa dos resultados do Estágio 3 (20/11/2026)
+
+**Contexto:** o Gabriel pediu a outro assistente (Astra) uma revisão dos notebooks 04 a 08 antes da
+escrita. Cada ponto foi conferido aqui contra os CSVs e as tabelas salvas. Esta entrada corrige leituras
+do D012, do D014 e do D016, sem apagá-las. Nenhum experimento foi rodado de novo.
+
+**Pontos aceitos e corrigidos:**
+- **A curva FAR × defeitos não detectados não "olha os defeitos"** (D012, D014). `miss_at_far` fixa o
+  limiar só pelas normais não sorteadas, e esse limiar é também o de menos defeitos não detectados
+  naquela FAR, porque um limiar menor nunca deixa passar mais defeitos. Continua sendo só avaliação, mas
+  pelo motivo certo: usa centenas de normais que a fábrica não tem no cadastro. Corrigidos a docstring
+  de `results.py` e o notebook 05.
+- **A "parcela da variação" do D014 misturava dois efeitos.** Cada sorteio tem a sua própria curva, e o
+  D014 atribuiu a diferença inteira à convexidade da curva média, sem medir. `rule_against_ideal` passa a
+  separar três parcelas: **limiar** (a regra contra a curva do próprio sorteio, na mesma FAR),
+  **sorteio** (a curva do sorteio contra a curva média, na FAR daquele sorteio) e **dispersão** (a curva
+  média lida na FAR de cada sorteio contra a lida na FAR média). Em `screw` com o máximo: 1,7 a 4,2 de
+  limiar, de −3,2 a −4,8 de sorteio e 9,9 a 16,1 de dispersão (total de 8,5 a 14,7, sem mudança). A
+  parcela de sorteio é negativa em todas as regras e categorias: na FAR que obtêm, os sorteios ficam
+  abaixo da curva média. A causa não foi investigada. A conclusão do D014 se mantém: a maior parte da
+  distância vem da dispersão da FAR entre cadastros, não do limiar dentro de cada um.
+- **"Nenhuma regra garante FAR menor que 1/(N+1)" era amplo demais** (notebook 04). O correto: entre os
+  limiares escolhidos entre os N scores, e sem suposições sobre a distribuição deles, nenhum garante
+  menos. Outras regras podem ter FAR menor sem garantia, e um limiar que nunca dispara tem FAR zero e
+  deixa passar todos os defeitos. A precisão importa porque o cadastro vai mostrar a garantia ao
+  operador.
+- **Faixa de FAR sob `shift_1` e `shift_4`** (D016, notebook 08, CLAUDE.md): era "23% a 31%"; com
+  N = 8, `shift_4` dá 21,6%. Fica "22% a 31% em todos os N". E o aumento de FAR não é o mesmo que passar
+  do limite: com N = 2 as duas luzes sobem a FAR (27,3% e 26,1% contra 16,7%), mas ficam abaixo de
+  33,3%; passam do limite a partir de N = 4.
+- **Os conjuntos privados mostram as mesmas cenas.** Segundo o paper do MVTec AD 2, o misto reapresenta
+  as cenas do regular com a luz sorteada por imagem. Conferido: 38 imagens são idênticas byte a byte nos
+  dois conjuntos, nenhuma com o mesmo número de arquivo. Corrige a frase "as imagens não são pareadas"
+  do notebook 08: as cenas se repetem, mas não dá para parear pelo número. A comparação das taxas
+  agregadas continua válida. Os rótulos de cada imagem são privados; só a proporção é publicada.
+- **`check_table` não conferia `include_private`.** Uma tabela do `vial` sem os conjuntos privados seria
+  aceita por uma config que os pede, e a análise do fluxo sem rótulos sairia vazia sem aviso. Corrigido;
+  as tabelas do MVTec AD, salvas antes da chave existir, contam como sem conjuntos privados. As quatro
+  tabelas salvas passam na checagem contra as suas configs. Não afetou as execuções revisadas.
+
+**Ponto aceito em parte: a máscara e os defeitos não detectados.** A revisão observou que, sob
+`underexposed` com N = 20, tirar a máscara leva a FAR de 4,4% para 60,0% e os defeitos não detectados
+de 46,9% para 18,3%, e propôs tratar isso como custo da máscara. Os números conferem, mas a leitura não:
+sem a máscara, a luz escura sobe o score de todas as imagens, e contra o limiar da luz do treino quase
+tudo alarma. É um deslocamento do ponto de operação, não uma detecção melhor. O AUROC dentro da própria
+luz, que não depende do limiar (`results.auroc_by_lighting`), mostra o contrário: 88,8 com a máscara e
+81,8 sem ela. Com a máscara, os defeitos não detectados sob `underexposed` ficam como na luz `regular`
+(46,9% contra 47,8%). A sugestão de mostrar as duas taxas foi aceita: a seção 7 do notebook 08 passa a
+trazer FAR, defeitos não detectados e AUROC por luz, com e sem máscara. A decisão do D015 (máscara
+ligada) se mantém. Ressalva: o AUROC por luz usa só 5 frascos normais.
+
+**Verificação:** testes novos para `auroc_by_lighting`, para a parcela de sorteio de
+`rule_against_ideal` e para `include_private` em `check_table` (89 testes rápidos). Injeção de bugs
+(D008): 8, todos detectados depois de um exemplo de teste ser corrigido (com os sorteios no mesmo
+nível, juntar os dois sorteios no AUROC dava o mesmo resultado). Os notebooks 04, 05 e 08 foram
+reexecutados sem erro, e os números dos resumos foram conferidos contra as saídas.
+
+**Monografia:** Resultados (decomposição em três parcelas; FAR, defeitos não detectados e AUROC por luz
+com e sem máscara); Fundamentação (enunciado preciso da garantia conformal); Metodologia (conjuntos
+privados como fluxo sem rótulos).
