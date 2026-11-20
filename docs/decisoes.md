@@ -1079,54 +1079,62 @@ produtos sob demanda e atender uma imagem por vez).
 **Problema encontrado e corrigido: blocos grandes demais na busca.** Na primeira rodada, o pool de
 memória do MPS subiu de 1,1 para 2,8 GB na primeira inspeção. A causa é a busca em blocos de 65.536
 linhas do banco, o padrão dos experimentos: uma consulta de 48 × 48 patches gera uma matriz de
-similaridade de 600 MB por bloco. Medido isoladamente no `bottle`:
+similaridade de 600 MB por bloco. Medido no `bottle` em produção, uma imagem, com o pool esvaziado
+antes de cada tamanho (`chunks.csv` da rodada definitiva):
 
-| Tamanho do bloco | Pool do MPS depois da busca | Tempo da busca (mediana) |
-|---|---|---|
-| 65.536 | 2.823 MB | 80,6 ms |
-| 16.384 | 1.139 MB | 65,7 ms |
-| 4.096 | 1.139 MB | 65,8 ms |
+| Tamanho do bloco | Pool do MPS depois da busca | Tempo da busca (mediana de 10) | Maior diferença nas distâncias |
+|---|---|---|---|
+| 65.536 | 2.727 MB | 80,4 ms | — |
+| 16.384 | 1.127 MB | 65,8 ms | 0 |
+| 4.096 | 1.127 MB | 66,2 ms | 0 |
 
 O serviço passou a usar blocos de 16.384 (`SEARCH_CHUNK`). Os scores não mudam, porque o máximo por
-bloco é exato, e os testes lentos contra as tabelas continuam passando. Os experimentos ficam como
-estavam. A primeira rodada foi descartada, assim como uma segunda que quebrou ao gravar os metadados
-(tipos do NumPy e do torch que o YAML recusa).
+bloco é exato: a diferença foi 0, e os testes lentos contra as tabelas continuam passando. Os
+experimentos ficam como estavam. Foram descartadas três rodadas anteriores:
+- uma ainda com os blocos grandes;
+- uma que quebrou ao gravar os metadados (tipos do NumPy e do torch que o YAML recusa);
+- a `20261120-190258`, anterior às correções da revisão abaixo e ao commit. Ela difere da definitiva
+  em poucos ms.
 
-**Resultados** (`outputs/loadtest/20261120-190258`; Apple M4 Pro, 48 GB, MPS, torch 2.14.1; código
-ainda não commitado):
+**Resultados** (`outputs/loadtest/20261120-192836`, rodada definitiva; commit `96b71db`, sem alterações
+locais; Apple M4 Pro, 48 GB, MPS, torch 2.14.1; `bottle` v2, `screw` v3 e `vial` v2 em todas as
+requisições):
 
 | Cenário | Produto | p50 | p95 | p99 | Throughput |
 |---|---|---|---|---|---|
-| sequencial | `bottle` | 131,6 ms | 132,7 ms | 133,2 ms | 7,6/s |
-| sequencial + mapa | `bottle` | 150,9 ms | 154,1 ms | 154,6 ms | 6,6/s |
-| sequencial | `screw` | 133,3 ms | 138,5 ms | 143,4 ms | 7,5/s |
-| sequencial + mapa | `screw` | 152,8 ms | 155,0 ms | 157,0 ms | 6,5/s |
-| sequencial | `vial` | 119,7 ms | 125,1 ms | 133,3 ms | 8,3/s |
-| sequencial + mapa | `vial` | 171,4 ms | 174,8 ms | 177,9 ms | 5,8/s |
-| 2 clientes | `screw` | 253,3 ms | 268,6 ms | 280,9 ms | 7,8/s |
-| 4 clientes | `screw` | 503,9 ms | 522,7 ms | 523,4 ms | 7,9/s |
-| 8 clientes | `screw` | 1.005,1 ms | 1.008,0 ms | 1.012,9 ms | 7,9/s |
-| troca a cada requisição | os três | 209,4 ms | 214,1 ms | 221,9 ms | 5,4/s |
+| sequencial | `bottle` | 131,5 ms | 139,8 ms | 140,2 ms | 7,5/s |
+| sequencial + mapa | `bottle` | 146,7 ms | 148,4 ms | 149,3 ms | 6,8/s |
+| sequencial | `screw` | 132,6 ms | 133,2 ms | 133,8 ms | 7,5/s |
+| sequencial + mapa | `screw` | 152,6 ms | 153,4 ms | 157,5 ms | 6,5/s |
+| sequencial | `vial` | 118,7 ms | 120,5 ms | 120,7 ms | 8,4/s |
+| sequencial + mapa | `vial` | 170,6 ms | 174,8 ms | 178,8 ms | 5,8/s |
+| 1 cliente | `screw` | 132,7 ms | 133,8 ms | 134,7 ms | 7,5/s |
+| 2 clientes | `screw` | 251,0 ms | 251,9 ms | 255,0 ms | 8,0/s |
+| 4 clientes | `screw` | 502,7 ms | 503,6 ms | 507,8 ms | 8,0/s |
+| 8 clientes | `screw` | 1.008,2 ms | 1.012,9 ms | 1.014,4 ms | 7,9/s |
+| troca a cada requisição | os três | 210,8 ms | 217,5 ms | 218,7 ms | 5,3/s |
 
 - **Onde vai o tempo** (medianas, sequencial):
 
   | Produto | DINOv2 | Busca | Decodificar | Máscara | Checagens |
   |---|---|---|---|---|---|
-  | `bottle` | 54 ms | 66 ms | 8 ms | — | 1 ms |
-  | `screw` | 55 ms | 66 ms | 6,5 ms | 2,3 ms | 1 ms |
-  | `vial` | 84 ms | 16 ms | 12,6 ms | 2,8 ms | 1,8 ms |
+  | `bottle` | 54 ms | 66 ms | 7,9 ms | — | 1,1 ms |
+  | `screw` | 54,5 ms | 66 ms | 6,4 ms | 2,2 ms | 0,8 ms |
+  | `vial` | 83 ms | 16 ms | 12,5 ms | 2,7 ms | 1,8 ms |
 
-  O `vial` tem imagem maior (grade 65 × 48) e banco menor (sem rotação). O mapa de calor custa de 14 a
-  20 ms, e 39 ms no `vial`, cuja imagem é maior. HTTP e upload somam cerca de 1,5 a 3 ms.
-- **Consulta ao registro:** a etapa "produto" leva 1,1 a 1,2 ms por requisição, e as 200 consultas
-  isoladas deram p50 de 0,62 ms e p99 de 0,81 ms. Consultar a versão `production` a cada requisição
+  O `vial` tem imagem maior (grade 65 × 48) e banco menor (sem rotação). O mapa de calor custa 14 ms
+  no `bottle`, 19 ms no `screw` e 39 ms no `vial`, cuja imagem é maior. HTTP e upload somam cerca de
+  1,5 a 2,4 ms.
+- **Consulta ao registro:** a etapa "produto" leva 1,1 a 1,2 ms por requisição. As 200 consultas
+  isoladas deram p50 de 0,61 ms e p99 de 0,86 ms. Consultar a versão `production` a cada requisição
   sai barato: não precisa de cache com intervalo.
-- **Carregar um produto:** 68 a 70 ms para os bancos de 270 MB (`bottle`, `screw`) e 18 ms para o de
-  46 MB (`vial`), com o registro e os artefatos no disco local. Na primeira vez, 132 ms para o `bottle`.
-  Mesmo trocando de produto a cada requisição, a latência fica em cerca de 210 ms.
-- **Clientes simultâneos:** o throughput não passa de cerca de 7,9 imagens/s, e a latência cresce com a
-  espera no cadeado (870 ms de espera com 8 clientes). Isso mostra a saturação de um processo com uma
-  GPU nesta configuração. Uma fila organizaria a espera, mas o ganho de capacidade com mais workers
+- **Carregar um produto:** 70 a 73 ms para os bancos de 270 MB (`bottle` e `screw`) e 19 ms para o de
+  46 MB (`vial`), com o registro e os artefatos no disco local. Na primeira vez, 119 ms para o `bottle`.
+  As 30 requisições da troca carregaram todas um banco: a menor etapa de produto foi de 17 ms, no
+  `vial`. Mesmo trocando de produto a cada requisição, a latência fica em cerca de 211 ms.
+- **Clientes simultâneos:** o throughput vai de 7,5 imagens/s com um cliente a 8,0 com dois e para
+  aí (7,9 com oito). A latência cresce com a espera no cadeado: 873 ms de espera mediana com 8
+  clientes. Isso mostra a saturação de um processo com uma GPU nesta configuração. Uma fila organizaria a espera, mas o ganho de capacidade com mais workers
   (D020, "Para escalar") não foi medido: numa GPU só, workers dividiriam o mesmo hardware.
 - **Memória:**
   - Na GPU, cada banco ocupa o seu tamanho: +272 MB para `bottle` e `screw` e +46 MB para `vial`, além
@@ -1165,8 +1173,8 @@ depois da mudança dos blocos. Os pontos aceitos foram estes:
    esvaziado antes. Ele grava também a maior diferença das distâncias em relação ao primeiro tamanho;
    foi 0 na rodada de conferência.
 
-Os números acima são da rodada `20261120-190258`, anterior às correções e ao commit. A rodada definitiva
-será repetida depois do commit.
+Depois das correções, a rodada definitiva foi refeita a partir do commit (`20261120-192836`). Os números
+acima são dela.
 
 **Consequência:** numa máquina, o serviço inspeciona de 6 a 8 imagens por segundo, com p99 abaixo de
 180 ms por imagem com um cliente. A busca é a etapa mais cara nos produtos com rotação, e o DINOv2 nos

@@ -63,9 +63,9 @@ Em partes, cada uma com testes e registro no `docs/decisoes.md`:
    memória) e devolve score, decisão (OK, revisão, defeito ou imagem inválida) e mapa de calor.
    Aplica à linha a resolução, a grade e o corte de nitidez do cadastro. Subir com
    `uv run uvicorn tcc.serving:create_app --factory`.
-2. ~~**Testes de carga**~~ (D021, `loadtest.py`, `configs/loadtest.yaml`, `outputs/loadtest/20261120-190258`):
-   - sequencial: p50 de 120 a 133 ms e 7,5 a 8,3 imagens/s no MPS;
-   - simultâneo: o throughput fica em cerca de 7,9/s, porque é um processo com uma GPU;
+2. ~~**Testes de carga**~~ (D021, `loadtest.py`, `configs/loadtest.yaml`, `outputs/loadtest/20261120-192836`):
+   - sequencial: p50 de 119 a 133 ms e 7,5 a 8,4 imagens/s no MPS;
+   - simultâneo: o throughput satura em cerca de 8/s, porque é um processo com uma GPU;
    - custos: o registro custa 1 ms por requisição e carregar um banco, 70 ms;
    - memória: busca em blocos de 16.384 linhas, que deixa o pool do MPS em 1,1 GB em vez de 2,8 GB.
    Cada resposta traz o tempo de cada etapa.

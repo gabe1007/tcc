@@ -26,7 +26,7 @@ saídas dos notebooks ou recalculado das execuções salvas em 20/11/2026.
   | `fewshot/20261115-183214` | `vial` com máscara (D016) |
   | `fewshot/20261115-183306` | `vial` sem máscara (D016) |
   | `reproduction/20261025-160652` | reprodução (D006) |
-  | `loadtest/20261120-190258` | teste de carga do serviço (D021) |
+  | `loadtest/20261120-192836` | teste de carga do serviço, commit `96b71db` (D021) |
 
 - **Garantia 1/(N+1):** FAR esperada máxima da regra do máximo, em média entre cadastros, se as peças
   boas futuras forem permutáveis com as do cadastro (D010, D017, D018). Valores: 33,3% com N = 2, 16,7%
@@ -190,20 +190,20 @@ imagens de teste o mesmo score do sorteio correspondente nas tabelas dos experim
 relativa abaixo de 1e-5 em `bottle`, `screw` e `vial`). O corte de nitidez do cadastro não barrou
 nenhuma das 383 imagens de teste, inclusive nas 7 luzes do `vial`, e também não detecta mudança de luz.
 
-**Desempenho** (`loadtest/20261120-190258`; Apple M4 Pro, MPS; um processo, uma imagem por vez):
+**Desempenho** (`loadtest/20261120-192836`; Apple M4 Pro, MPS; um processo, uma imagem por vez):
 
 | Produto | p50 | p99 | Throughput | Com mapa de calor (p50) |
 |---|---|---|---|---|
-| `bottle` | 132 ms | 133 ms | 7,6/s | 151 ms |
-| `screw` | 133 ms | 143 ms | 7,5/s | 153 ms |
-| `vial` | 120 ms | 133 ms | 8,3/s | 171 ms |
+| `bottle` | 132 ms | 140 ms | 7,5/s | 147 ms |
+| `screw` | 133 ms | 134 ms | 7,5/s | 153 ms |
+| `vial` | 119 ms | 121 ms | 8,4/s | 171 ms |
 
 - **Etapas:**
-  - Nos produtos com rotação, a busca no banco é a etapa mais cara (66 ms), seguida do DINOv2 (55 ms).
-  - No `vial`, sem rotação, o DINOv2 domina (84 ms contra 16 ms da busca).
+  - Nos produtos com rotação, a busca no banco é a etapa mais cara (66 ms), seguida do DINOv2 (54 ms).
+  - No `vial`, sem rotação, o DINOv2 domina (83 ms contra 16 ms da busca).
   - Consultar o registro custa cerca de 1 ms por requisição, e carregar um banco de 270 MB, cerca de
     70 ms.
-- **Clientes simultâneos:** o throughput fica em cerca de 7,9/s com 1 a 8 clientes, e a latência cresce
+- **Clientes simultâneos:** o throughput vai de 7,5/s com um cliente a cerca de 8,0/s com 2 a 8, e a latência cresce
   com a fila (p50 de 1,0 s com 8). Esse é o limite de um processo com uma GPU.
 - **Memória na GPU:** modelo de 84 MB, mais 272 MB por banco com rotação e 46 MB no `vial`. O pool do
   MPS fica em 1,1 GB nas leituras entre cenários, depois que a busca passou a usar blocos de 16.384
