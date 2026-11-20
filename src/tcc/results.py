@@ -15,6 +15,7 @@ import numpy as np
 import pandas as pd
 
 from tcc.data import MVTEC_AD_ROOT
+from tcc.onboarding import review_thresholds
 from tcc.reproduce import REPO_ROOT
 
 RUNS_DIR = REPO_ROOT / "outputs" / "fewshot"
@@ -309,6 +310,31 @@ def auroc_by_lighting(scores: pd.DataFrame) -> pd.DataFrame:
                            draw.loc[~good, "score"].to_numpy()),
         })
     return pd.DataFrame(rows).groupby(["shot", "lighting"]).mean().reset_index()
+
+
+def review_bands(scores: pd.DataFrame) -> pd.DataFrame:
+    """
+    Decision band of every scored image in every draw with N >= 2, with
+    the two thresholds the onboarding sets from the calibration scores of
+    that draw (tcc.onboarding.review_thresholds, D018): "ok" at or below
+    the low one, "review" up to the high one, "defect" above it. Returns
+    the rows that are not calibration, with the columns low, high and band.
+    Defective images only measure the bands: the thresholds never see them.
+    """
+    keys = ["category", "shot", "seed"]
+    scores = scores[scores["shot"] >= 2]
+    calibration = scores[scores["group"] == "calibration"]
+    thresholds = pd.DataFrame(
+        [(*key, *review_thresholds(draw.to_numpy()))
+         for key, draw in calibration.groupby(keys)["score"]],
+        columns=keys + ["low", "high"],
+    )
+    images = scores[scores["group"] != "calibration"].merge(
+        thresholds, on=keys, validate="many_to_one")
+    images["band"] = np.select(
+        [images["score"] <= images["low"], images["score"] <= images["high"]],
+        ["ok", "review"], "defect")
+    return images
 
 
 def paired_shift(scores: pd.DataFrame) -> pd.DataFrame:

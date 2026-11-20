@@ -749,3 +749,151 @@ reexecutados sem erro, e os números dos resumos foram conferidos contra as saí
 **Monografia:** Resultados (decomposição em três parcelas; FAR, defeitos não detectados e AUROC por luz
 com e sem máscara); Fundamentação (enunciado preciso da garantia conformal); Metodologia (conjuntos
 privados como fluxo sem rótulos).
+
+## D018 — Cadastro de produto (Estágio 4) (20/11/2026)
+
+**Contexto:** o cadastro transforma um sorteio dos experimentos num processo de fábrica. O operador
+fotografa N peças boas de um produto novo, e o sistema confere as fotos, monta o banco, calibra o limiar
+e registra uma versão. Nenhuma imagem com defeito entra em nenhum passo. Código em
+`src/tcc/onboarding.py`, config em `configs/onboarding.yaml`, testes em `tests/test_onboarding.py`.
+As três recomendações abaixo (limiar alto, validação enxuta, critério como aviso) foram aprovadas pelo
+Gabriel.
+
+**Validação das imagens.** Cada imagem recusada sai no relatório com o motivo:
+- **ilegível;**
+- **tamanho diferente do mais comum**, porque o banco precisa de uma única grade de patches;
+- **menor lado abaixo da resolução do modelo** (672 px), porque ampliar não cria o detalhe que a câmera
+  não captou;
+- **desfoque**, quando a variância do Laplaciano fica abaixo de 0,5 da mediana das imagens;
+- **duplicata quase exata de uma imagem mais nítida.** O critério é a diferença absoluta média entre
+  miniaturas 64 × 64 em cinza, abaixo de 1,0 nível. Uma duplicata tira a permutabilidade em que a
+  garantia se apoia e baixa os scores LOO das duas cópias, o que baixa o limiar. O desfoque é checado
+  antes, e as duplicatas são resolvidas da imagem mais nítida para a menos nítida: de um grupo de quase
+  duplicatas fica a mais nítida, e o resultado não depende da ordem dos arquivos (ver a revisão no fim
+  desta entrada).
+
+Os dois limiares foram fixados só nas normais de treino de `bottle`, `screw` e `vial`:
+- **Duplicatas:** normais diferentes ficam a 1,4 nível ou mais; uma cópia regravada em JPEG
+  (qualidade 80) ou com ruído (σ = 3) fica a 0,9 ou menos. A margem é estreita, e é uma limitação.
+- **Desfoque:** a pior razão entre a nitidez de uma normal e a mediana do seu sorteio foi 0,67 (N de 2 a
+  20, 200 sorteios por N); um desfoque gaussiano 3 × 3 dá de 0,10 a 0,23.
+- **Conferência:** nenhuma das 820 normais de treino é recusada (teste lento), nem as 41 da validação do
+  `vial`, que não entraram na escolha.
+
+**Opções descartadas na validação:**
+- Distância DINOv2 entre pares para achar duplicatas. A mesma foto com ruído ou deslocada 3 px ficou
+  tão longe quanto outra peça (0,40 contra 0,18 em `bottle`).
+- Limiar absoluto de nitidez, que muda de produto para produto. O relativo tem uma limitação
+  declarada: não pega um lote todo desfocado.
+- Detecção de imagem fora da distribuição, deixada fora por escopo.
+
+**Calibração:** a mesma conta dos experimentos, com distâncias por par (D007) e `draw_scores` (D010).
+Com as 5 imagens do sorteio 0, o cadastro reproduz os scores LOO da tabela de `bottle`, `screw` e
+`vial`, com diferença relativa 0,0 (teste lento). O que foi medido nos 500 sorteios vale para o código
+de produção. N < 2 é recusado: sem LOO não há limiar.
+
+**Decisão com dois limiares:**
+- **Limiar baixo:** o máximo dos scores LOO, cuja FAR média entre cadastros é no máximo 1/(N+1).
+- **Limiar alto:** o baixo mais a amplitude dos scores LOO (máximo − mínimo). É uma heurística: só com
+  normais nada diz quão acima delas fica um defeito.
+- **Alternativa descartada:** um múltiplo fixo do limiar baixo, que não se adapta à dispersão do
+  produto.
+
+A regra foi fixada antes de qualquer medição e não foi ajustada depois. Medida a seguir nos 500
+sorteios do D011, só como avaliação:
+
+| Categoria, N = 10 | OK | Revisão | Defeito |
+|---|---|---|---|
+| `screw`, normais | 92,4% | 6,7% | 0,9% |
+| `screw`, defeituosas | 24,2% | 39,2% | 36,7% |
+| `bottle`, normais | 92,8% | 4,8% | 2,5% |
+| `bottle`, defeituosas | 0,9% | 10,6% | 88,4% |
+
+- **Normais:** a faixa de revisão tira dos alarmes automáticos a maior parte da FAR do limiar baixo.
+  Os 7,6% de `screw` caem para 0,9% de rejeição direta, ao custo de 6,7% das normais irem para um
+  humano.
+- **Defeitos:** os que recebem OK automático não mudam, porque continuam sendo os abaixo do limiar
+  baixo. A taxa final de defeitos liberados pela linha soma a eles os que a revisão humana aprovar por
+  engano, e o experimento não mede as decisões humanas.
+- **Efeito de N:** com N maior, a faixa se alarga. Em `screw`, a amplitude média dos scores LOO vai de
+  0,022 para 0,056, enquanto o limiar baixo cai de 0,186 para 0,134 e o alto cai menos. A rejeição
+  direta de defeitos cai de 55,9% (N = 2) para 30,6% (N = 20), e a revisão sobe de 15,4% para 42,7%.
+  Com N = 2 a faixa é estreita e instável (desvio-padrão da amplitude de 0,018), e protege pouco: 9,3%
+  das peças boas de `screw` são rejeitadas direto.
+- **Dispersão entre cadastros:** no percentil 95 dos sorteios, a rejeição direta de peças boas é de 50,0%
+  em `screw` com N = 2, 9,3% com N = 5, 3,4% com N = 10 e 1,2% com N = 20. Os valores de `bottle` são
+  46,3%, 19,2%, 11,5% e 4,3%.
+- **Iluminação** (`vial`, N = 10): sob `shift_1` e `shift_4`, 25,7% e 22,6% das peças boas vão para
+  revisão e só 0,8% são rejeitadas direto. A mudança de luz aparece como um salto na taxa de revisão, um
+  sinal para o monitoramento. A ressalva é que há só 5 frascos normais.
+- Detalhes, figura e conferência com o `metrics.csv` no notebook `09_review_band`; a função é
+  `results.review_bands`, que usa a mesma `review_thresholds` do cadastro.
+
+**Critério mínimo, como aviso (não bloqueia o registro):**
+- **Garantia acima da meta:** 1/(N+1) acima de `target_far` (10%, o α dos experimentos). O aviso
+  diz quantas imagens faltam, por exemplo "enroll at least 9 images".
+- **Máscara suspeita:** fração de primeiro plano fora de 10% a 90% em alguma imagem, sinal de que a
+  máscara não achou o produto. Nas normais de treino ela fica entre 34% e 45% (D015).
+
+A garantia é uma média entre cadastros: num cadastro isolado a FAR pode ficar bem acima dela (D014). Ela
+também exige que as peças boas futuras sejam permutáveis com as imagens aceitas (D010). O relatório
+(`guarantee_condition`) e a mensagem ao operador mostram as duas condições junto com o número.
+
+**Rotação e máscara:** declaradas pelo operador (`--rotation`, `--masking`), seguindo as regras do D013
+(rotação só para peças que giram no plano) e do D015 (máscara para objeto sobre fundo, conferida nas
+normais). O relatório registra a fração de primeiro plano de cada imagem para essa conferência.
+
+**Registro:**
+- **MLflow:** um run por cadastro no mesmo store dos experimentos (`outputs/mlflow`, fora do Git). Os
+  parâmetros são as configurações e o commit; as métricas, os limiares, a garantia e as contagens;
+  os artefatos, `bank.pt`, `report.json` e `config.yaml`.
+- **Versões:** cada produto é um modelo registrado e cada cadastro, uma nova versão, com o alias
+  `production` apontando para a última.
+- **Problema técnico:** o `mlflow.register_model` do MLflow 3 só aceita um modelo logado (com
+  `MLmodel`), e um diretório de artefatos é recusado. A versão é criada com
+  `MlflowClient.create_model_version` sobre o URI dos artefatos do run. O serving carrega
+  `models:/<produto>@production`.
+- **Rastreabilidade:** o relatório guarda o SHA-256 de cada imagem, para saber que imagens formaram
+  cada versão sem guardar as imagens.
+
+**Verificação:**
+- 12 testes rápidos (101 no total) e 6 lentos.
+- Injeção de bugs (D008): 14, todos detectados. Exemplos: imagem no próprio banco, rotações faltando,
+  scores trocados entre imagens, alias na versão errada, imagem desfocada mantida no banco, sorteio
+  reordenado.
+- Cadastro real pela linha de comando: `screw` com N = 10 e seed 0 registrado como versão 1, limiares
+  0,1469 e 0,1947, garantia de 9,1%.
+
+**Limitações:**
+- O limiar alto é heurístico.
+- A margem do critério de duplicata é estreita.
+- O desfoque é relativo ao lote.
+- Rotação e máscara dependem da declaração do operador.
+
+**Revisão externa (Astra, 20/11/2026), antes do commit.** A calibração e o notebook 09 foram
+conferidos. Três pontos aceitos e corrigidos:
+- **A ordem das fotos podia eliminar uma imagem boa.**
+  - Problema: a primeira versão checava duplicatas antes do desfoque, na ordem dos arquivos. Uma cópia
+    desfocada de uma foto nítida fica quase igual a ela na miniatura (0,12 nível no teste). Se a cópia
+    vinha primeiro, a nítida era recusada como duplicata dela, e depois a cópia caía por desfoque. As
+    duas se perdiam, e com poucas imagens isso pode até inviabilizar o cadastro.
+  - Correção: desfoque antes, duplicatas da mais nítida para a menos nítida.
+  - Teste novo nas duas ordens, que falhava na versão antiga.
+  - Consequência da regra: entre duas quase duplicatas fica a de maior variância do Laplaciano. Ruído
+    também aumenta essa variância, então uma cópia com ruído pode ficar no lugar da original. Para o banco
+    tanto faz, porque as duas são quase iguais.
+- **A garantia aparecia sem a sua condição.**
+  - Problema: os 9,1% mostrados para N = 10 são um limite médio entre cadastros e só valem se as peças
+    boas futuras forem permutáveis com as imagens aceitas. O próprio cadastro pode quebrar isso: ele
+    filtra fotos desfocadas, e a linha continua recebendo essas fotos.
+  - Correção: o relatório e a mensagem ao operador trazem a condição.
+  - Fica para o Estágio 5: aplicar às imagens da linha a mesma checagem de nitidez, relativa às do
+    cadastro (gravadas no relatório), e mandar as reprovadas para revisão.
+- **"Os defeitos não detectados não mudam"** valia só para os defeitos com OK automático. Texto
+  corrigido aqui e no notebook 09; as tabelas não mudam.
+
+**Monografia:**
+- Arquitetura: pipeline de cadastro e registro versionado.
+- Metodologia: critérios de validação fixados só em normais.
+- Resultados: tabela OK/revisão/defeito por N.
+- Discussão: garantia média contra FAR de um cadastro, e custo da revisão humana.

@@ -55,7 +55,20 @@ O Estágio 5 é o mais apertado: manter serving e monitoramento enxutos.
 4. ~~**Propor as categorias**~~ (25/10/2026): `bottle` e `screw` + um cenário do MVTec AD 2; confirmar após
    a reprodução (ver D005).
 
-## Estágio 3 (concluído em 15/11/2026; próximo: Estágio 4, cadastro de produto)
+## Estágio 4 (em andamento desde 20/11/2026)
+
+1. ~~Cadastro de produto~~ (D018, `onboarding.py`, `configs/onboarding.yaml`):
+   - Validação: ilegível, tamanho, resolução, duplicata e desfoque.
+   - Banco e scores LOO idênticos aos dos experimentos.
+   - Dois limiares: o máximo LOO e o máximo mais a amplitude.
+   - Avisos de garantia e de máscara.
+   - Versão no registro do MLflow, com o alias `production`.
+2. ~~Faixa de revisão por N~~ (D018, notebook `09_review_band`, `results.review_bands`): a faixa tira
+   dos alarmes automáticos a maior parte da FAR a partir de N ≈ 5, sem mudar o OK automático dos defeitos. Sob as
+   luzes `shift_1` e `shift_4`, as peças boas vão para revisão, não para rejeição.
+3. Próximo: começar a escrita; Estágio 5 (serving carregando `models:/<produto>@production`).
+
+## Estágio 3 (concluído em 15/11/2026)
 
 Feito em partes, cada uma com testes, injeção de bugs (D008) e registro no `docs/decisoes.md`:
 1. ~~Distâncias por par de imagens~~ (D007, `scoring.py`).

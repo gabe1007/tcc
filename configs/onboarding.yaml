@@ -1,0 +1,29 @@
+# Product onboarding (Stage 4, D018). Same detector as the experiments
+# (ViT-S/14, 672 px). Rotation and masking are declared per product on the
+# command line (--rotation, --masking; D013, D015).
+
+model: dinov2_vits14
+resolution: 672
+
+# Validation, set on the training normals of bottle, screw and vial so that
+# none of them is rejected (D018):
+# - near duplicate: mean absolute difference of the 64 x 64 grayscale
+#   thumbnails under this many gray levels (distinct normals: 1.4 or more;
+#   a JPEG copy or added noise: 0.9 or less)
+duplicate_difference: 1.0
+# - blurred: Laplacian variance under this fraction of the median of the
+#   images (normals: 0.67 or more; a 3 x 3 Gaussian blur: 0.23 or less)
+blur_ratio: 0.5
+
+# Minimum criterion, as warnings: the false alarm rate guaranteed by N
+# images, 1 / (N + 1), at most target_far (alpha of the experiments); the
+# foreground fraction of the background mask within this range
+target_far: 0.1
+foreground_range: [0.1, 0.9]
+
+output_dir: outputs/onboarding
+
+# MLflow: same store as the experiments (out of Git, D002); each product is
+# a registered model, each enrollment a version
+mlflow_dir: outputs/mlflow
+mlflow_experiment: onboarding

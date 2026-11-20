@@ -23,6 +23,7 @@ from tcc.results import (
     mean_miss_curve,
     miss_at_far,
     paired_shift,
+    review_bands,
     rule_against_ideal,
 )
 
@@ -316,3 +317,30 @@ def test_auroc_by_lighting_within_each_lighting_and_draw():
     ])
     table = auroc_by_lighting(scores).set_index("lighting")["auroc"]
     assert table.to_dict() == {"regular": 0.5, "shift_1": 1.0}
+
+
+def test_review_bands_use_the_thresholds_of_each_draw():
+    """
+    Seed 0 calibrates on 1 and 3: low 3, high 5. Seed 1 on 2 and 2.5: low
+    2.5, high 3. A score equal to a threshold stays below it (3.0 is ok in
+    seed 0, review in seed 1; 5.0 is review in seed 0). The same score 4.0
+    is review in seed 0 and defect in seed 1: pooling the draws, or taking
+    the thresholds of another seed, would give the same band to both. The
+    N = 1 draw has no threshold and is left out, and calibration rows are
+    not banded.
+    """
+    rows = [(2, 0, "calibration", 1.0), (2, 0, "calibration", 3.0),
+            (2, 0, "test_good", 3.0), (2, 0, "test_defect", 4.0),
+            (2, 0, "test_defect", 5.0), (2, 0, "test_defect", 5.1),
+            (2, 1, "calibration", 2.0), (2, 1, "calibration", 2.5),
+            (2, 1, "train_heldout", 2.5), (2, 1, "test_good", 3.0),
+            (2, 1, "test_defect", 4.0),
+            (1, 0, "calibration", np.nan), (1, 0, "test_good", 0.1)]
+    scores = pd.DataFrame(rows, columns=["shot", "seed", "group", "score"])
+    bands = review_bands(scores.assign(category="toy"))
+    assert list(zip(bands["seed"], bands["score"], bands["band"])) == [
+        (0, 3.0, "ok"), (0, 4.0, "review"), (0, 5.0, "review"),
+        (0, 5.1, "defect"),
+        (1, 2.5, "ok"), (1, 3.0, "review"), (1, 4.0, "defect"),
+    ]
+    assert bands.groupby("seed")["high"].first().to_dict() == {0: 5.0, 1: 3.0}
