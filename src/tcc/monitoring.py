@@ -51,7 +51,9 @@ def reference(report: dict, features: torch.Tensor,
     The signals of the enrollment images, computed as the service does for
     a new image, each image against the bank of the others (leave-one-out,
     its own rotations leave with it): score (the calibration score of the
-    report), median distance and embedding.
+    report), median distance and embedding. Raises ValueError if the mask
+    finds no product in an enrolled image, whose signals would be undefined
+    (the service calls such an image invalid).
     """
     settings = report["settings"]
     queries = features[:, 0]  # the first view is the image, unrotated
@@ -59,8 +61,14 @@ def reference(report: dict, features: torch.Tensor,
     distances = pairwise_patch_distances(queries, features, device)
     distances[torch.arange(n), torch.arange(n)] = math.inf
     rows = []
-    for query, patch_distances in zip(queries, distances.min(dim=1).values):
+    for i, (query, patch_distances) in enumerate(
+            zip(queries, distances.min(dim=1).values)):
         patches = foreground(query, settings["grid"], settings["masking"])
+        if not patches.any():
+            raise ValueError(
+                f"{report['product']}: the background mask finds no product "
+                f"in the enrolled image {report['images'][i]['image']}; "
+                f"enroll the product again")
         patch_distances[~patches] = 0
         signals = drift_signals(query, patch_distances, patches)
         rows.append({"score": image_score(patch_distances),
@@ -123,18 +131,21 @@ def monitor(log: pd.DataFrame, references: dict, config: dict,
     score, and the p-value and alarm of each signal against the reference
     of the version (references, keyed by (product, version)). Invalid
     images count in the rates but have no signals. The permutations of each
-    window have a seed of their own, from the group and the window, so that
-    a window keeps its p-value whatever else the log holds.
+    window have a seed of their own, from the product, the version and the
+    window number only: a window keeps its p-value whatever else the log
+    holds, and grouping by more columns (tcc.drift) gives the same p-values
+    as the service's monitor on the same inspections.
     """
     size, alpha = config["window"], config["alpha"]
     rows = []
     for key, inspections in log.groupby(list(by), sort=False):
         group = dict(zip(by, key))
-        enrolled = references[(group["product"], group["version"])]
-        group_seed = zlib.crc32("/".join(map(str, key)).encode())
+        product, version = group["product"], group["version"]
+        enrolled = references[(product, version)]
+        version_seed = zlib.crc32(f"{product}/{version}".encode())
         for start in range(0, len(inspections) - size + 1, size):
             window = inspections.iloc[start:start + size]
-            rng = np.random.default_rng([config["seed"], group_seed,
+            rng = np.random.default_rng([config["seed"], version_seed,
                                          start // size])
             valid = window[window["decision"] != "invalid"]
             rates = window["decision"].value_counts(normalize=True)

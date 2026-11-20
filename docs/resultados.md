@@ -27,7 +27,7 @@ saídas dos notebooks ou recalculado das execuções salvas em 20/11/2026.
   | `fewshot/20261115-183306` | `vial` sem máscara (D016) |
   | `reproduction/20261025-160652` | reprodução (D006) |
   | `loadtest/20261120-192836` | teste de carga do serviço, commit `96b71db` (D021) |
-  | `drift/20261120-200249` | validação do monitoramento, código ainda sem commit (D022) |
+  | `drift/20261120-202916` | validação do monitoramento, commit `2c49e00` (D022, notebook 10) |
 
 - **Garantia 1/(N+1):** FAR esperada máxima da regra do máximo, em média entre cadastros, se as peças
   boas futuras forem permutáveis com as do cadastro (D010, D017, D018). Valores: 33,3% com N = 2, 16,7%
@@ -212,22 +212,22 @@ nenhuma das 383 imagens de teste, inclusive nas 7 luzes do `vial`, e também nã
 - **Saturação, não capacidade de escala:** o teste mostra o limite de um processo; o ganho de uma
   fila com mais workers não foi medido.
 
-## 8. Monitoramento sem rótulos sob mudança de luz (Estágio 5, D022)
+## 8. Monitoramento sem rótulos sob mudança de luz (Estágio 5, notebook 10, D022)
 
 **O monitor:** o serviço registra cada inspeção, e janelas de inspeções consecutivas são comparadas
 com as N imagens do cadastro da versão, sem rótulos, em três sinais:
 - o score, por KS unilateral contra os scores LOO;
 - a mediana das distâncias dos patches do produto ao banco, também por KS unilateral;
-- o embedding da imagem, por MMD com permutação.
+- o embedding da imagem, por MMD com permutação (exato nas janelas de 5).
 
 Os parâmetros (janela W = 20, α = 0,01 por sinal) foram fixados antes da rodada
-(`drift/20261120-200249`, código ainda sem commit).
+(`drift/20261120-202916`, commit `2c49e00`, sem alterações locais; figura
+`outputs/figures/10_monitoring_lights.png`).
 
 **Numa linha de peças boas** (os 5 frascos normais de cada luz, uma janela):
-- o score alarmou sob `shift_1` e `shift_4`, as duas luzes que quebram o limiar (seção 5), e em nenhuma
-  das outras quatro nem na luz do cadastro;
-- o embedding, com o teste exato sobre as 3.003 divisões (conferência posterior à rodada, D022), alarmou
-  nas mesmas duas (p = 0,0097 e 0,0067). Na rodada, com 1.000 permutações sorteadas, só sob `shift_4`;
+- score e embedding alarmaram sob `shift_1` e `shift_4`, as duas luzes que quebram o limiar
+  (seção 5): p = 0,0003 e 0,0020 no score, 0,0097 e 0,0067 no embedding (teste exato sobre as 3.003
+  divisões). Nenhum sinal alarmou nas outras quatro luzes nem na luz do cadastro;
 - a mediana das distâncias sobe de 20% a 32% sob quatro luzes, mas fica em p = 0,030 com 5 imagens.
 
 É uma janela por luz, uma observação.
@@ -236,10 +236,11 @@ Os parâmetros (janela W = 20, α = 0,01 por sinal) foram fixados antes da rodad
 - score e mediana: 0 de 40 janelas de 20 (três produtos) e 0 de 64 janelas de 5 (`vial`, as mesmas
   imagens). O α é o critério de alarme, não um nível garantido: os valores LOO da referência e as
   inspeções dependem do mesmo cadastro;
-- embedding: 2 de 16 janelas de 20 no cadastro do `vial` (3 com as sementes por janela, D022); 1 de 64
-  nas de 5. Sorteando 40 referências entre as normais (500 permutações), a média fica perto de α
-  (0,5% a 1,4%). O nível do teste de permutação vale em média entre cadastros, como a garantia do
-  limiar (seção 2).
+- embedding: 3 de 16 janelas de 20 e 1 de 64 de 5 no cadastro do `vial`; nenhuma no `bottle` e no
+  `screw`. Sorteando 40 referências de 10 entre as normais (1.000 permutações, notebook 10), a média
+  fica perto de α (0,8% a 1,5%), e de 87,5% a 95% dos sorteios não alarmam nenhuma vez; o pior chega
+  a 13% a 40%. O cadastro do `vial` (18,8%) está nessa cauda. O nível do teste de permutação vale em
+  média entre cadastros, como a garantia do limiar (seção 2).
 
 **Com muitos defeitos, nenhum sinal separa defeito de luz.** Os conjuntos de teste têm de 72% a 76% de
 defeitos.

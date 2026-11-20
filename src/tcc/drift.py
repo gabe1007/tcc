@@ -36,6 +36,7 @@ from tcc.loadtest import start_service
 from tcc.monitoring import (
     DECISIONS,
     SIGNALS,
+    mmd_test,
     monitor,
     read_log,
     references_of,
@@ -87,6 +88,39 @@ def summarize(windows: pd.DataFrame) -> pd.DataFrame:
     summary = groups[columns].mean()
     summary.insert(0, "windows", groups.size())
     return summary.reset_index()
+
+
+def stream_log(run_dir: Path) -> pd.DataFrame:
+    """
+    The log of a run, with the stream of each inspection: the streams were
+    sent one after the other, in the order and sizes of run.yaml.
+    """
+    meta = yaml.safe_load((run_dir / "run.yaml").read_text())
+    log = read_log(run_dir / "inspections.jsonl")
+    log["stream"] = [name for name, n in meta["images"].items()
+                     for _ in range(n)]
+    return log
+
+
+def reference_draws(embeddings: np.ndarray, n: int, size: int, draws: int,
+                    monitoring: dict) -> np.ndarray:
+    """
+    False alarm rate of the embedding test over enrollments (D022): in each
+    draw, n of the normal embeddings play the enrollment and the others are
+    cut in windows of size; the share of those windows with p under alpha.
+    Each draw has its own seed.
+    """
+    rates = []
+    for draw in range(draws):
+        rng = np.random.default_rng([monitoring["seed"], draw])
+        order = rng.permutation(len(embeddings))
+        enrolled, rest = embeddings[order[:n]], embeddings[order[n:]]
+        p = [mmd_test(rest[start:start + size], enrolled,
+                      monitoring["permutations"], rng,
+                      monitoring["exact_splits"])
+             for start in range(0, len(rest) - size + 1, size)]
+        rates.append(np.mean(np.array(p) < monitoring["alpha"]))
+    return np.array(rates)
 
 
 def main():

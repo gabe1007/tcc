@@ -105,6 +105,29 @@ def test_reference_is_the_leave_one_out_of_the_enrollment(tmp_path):
             flat[i, 0].mean(axis=0), abs=1e-6)
 
 
+def test_reference_with_an_image_without_product_is_refused(tmp_path,
+                                                            monkeypatch):
+    """
+    The mask finds no product in the third enrolled image: its score would
+    be 0 and its median and embedding NaN, so the reference is refused,
+    naming the image, before any test runs.
+    """
+    for seed in range(5):
+        (tmp_path / f"{seed}.png").write_bytes(encode(noise(seed)))
+    report, bank, _ = onboard(FakeBackbone(), select_images(tmp_path), "toy",
+                              False, False, ONBOARDING)
+    calls = []
+
+    def mask(features, grid, masking):
+        calls.append(1)
+        return torch.full((len(features),), len(calls) != 3)
+
+    monkeypatch.setattr("tcc.monitoring.foreground", mask)
+
+    with pytest.raises(ValueError, match=report["images"][2]["image"]):
+        reference(report, bank, torch.device("cpu"))
+
+
 def test_one_sided_test_flags_only_larger_values():
     """
     Against 10 reference values: 20 values shifted up give p under 0.01;
@@ -192,6 +215,16 @@ def test_a_window_keeps_its_p_value_whatever_else_the_log_holds():
 
     assert after[after["product"] == "toy"]["p_embedding"].tolist() == \
         alone["p_embedding"].tolist()
+
+    # Grouped by stream too, as the validation does: the same p-values as
+    # the service's monitor on the same inspections
+    streams = pd.concat([toy.assign(stream="a"), toy.assign(stream="b")],
+                        ignore_index=True)
+    by_stream = monitor(streams, references, config,
+                        by=("stream", "product", "version"))
+    for stream in "ab":
+        assert by_stream[by_stream["stream"] == stream]["p_embedding"] \
+            .tolist() == alone["p_embedding"].tolist()
 
 
 def test_windows_of_each_version_against_its_reference():

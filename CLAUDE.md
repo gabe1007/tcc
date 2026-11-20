@@ -70,12 +70,12 @@ Em partes, cada uma com testes e registro no `docs/decisoes.md`:
    - memória: busca em blocos de 16.384 linhas, que deixa o pool do MPS em 1,1 GB em vez de 2,8 GB.
    Cada resposta traz o tempo de cada etapa.
 3. ~~**Monitoramento**~~ (D022, `monitoring.py`, `drift.py`, `configs/monitoring.yaml`,
-   `configs/drift.yaml`, `outputs/drift/20261120-200249`, a refazer do commit):
+   `configs/drift.yaml`, `outputs/drift/20261120-202916`, notebook `10_monitoring`):
    - o serviço registra cada inspeção em JSONL;
    - janelas de 20 são comparadas com as N imagens do cadastro em três sinais: score (KS
      unilateral), mediana das distâncias (KS unilateral) e embedding (MMD);
-   - resultado: com 5 frascos normais, o score acha `shift_1` e `shift_4`, sem falso alarme nas
-     normais;
+   - resultado: com 5 frascos normais, score e embedding acham `shift_1` e `shift_4`; score e
+     mediana sem falso alarme nas normais;
    - o embedding tem falso alarme que depende do cadastro;
    - com muitos defeitos, nenhum sinal separa defeito de luz.
 4. **Escrita** depois do sistema pronto, a tempo do texto preliminar. Fontes: `docs/resultados.md` e

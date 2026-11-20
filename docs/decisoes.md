@@ -1412,9 +1412,28 @@ observada, sem a proteção dos vetores iguais, gerador compartilhado, máscara 
 sobrevive tira o grupo da semente; é equivalente nos p-valores, porque só faz janelas de mesmo número
 em grupos diferentes usarem as mesmas permutações sobre dados diferentes.
 
-**A fazer antes da escrita:** refazer a rodada a partir do commit (como no D021), e levar a conferência
-das 40 referências para o notebook `10_monitoring`, com as permutações explícitas, porque os números já
-aparecem em `resultados.md`.
+**Rodada definitiva e notebook (20/11):** depois das correções, a rodada foi refeita a partir do commit
+`2c49e00`, sem alterações locais (`outputs/drift/20261120-202916`, 1.801 inspeções, nenhuma inválida,
+as mesmas versões). Ela é idêntica à reanálise posterior descrita no item 1 da revisão. Em relação à
+tabela da primeira rodada, só o embedding muda:
+- nos 5 frascos normais, alarma sob `shift_1` (exato, 29/3003) e `shift_4` (20/3003);
+- nas normais do `vial`, 3 de 16 janelas de 20 (eram 2) e 1 de 64 de 5;
+- a janela de 20 da luz do cadastro no teste público fica em p = 0,020 (era 0,013).
+
+A conferência das 40 referências foi para o notebook `10_monitoring` (função `drift.reference_draws`,
+com teste e 4 de 4 mutantes detectados; o primeiro teste deixou sobreviver o de "alarme acima de α",
+porque os p-valores do espião eram simétricos, e foi corrigido). Com as 1.000 permutações da rodada e
+uma semente por sorteio, ela substitui a exploratória de 500:
+
+| Produto | Cadastro registrado | Média de 40 sorteios | p90 | Máximo | Sorteios sem alarme |
+|---|---|---|---|---|---|
+| `vial` | 18,8% | 1,5% | 0,7% | 40,0% | 90,0% |
+| `screw` | 0% | 1,2% | 6,7% | 13,3% | 87,5% |
+| `bottle` | 0% | 0,8% | 0% | 22,2% | 95,0% |
+
+A leitura do item 3 se mantém: o falso alarme do embedding fica perto de α em média entre cadastros e
+varia muito de um cadastro para outro. Figura dos p-valores por luz:
+`outputs/figures/10_monitoring_lights.png`.
 
 **Monografia:** Arquitetura (registro e monitor); Resultados (tabelas acima); Discussão (o score como
 alarme acionável, o embedding como aviso, garantia em média entre cadastros também no monitor, defeito

@@ -9,7 +9,12 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from tcc.drift import monitor_streams, stream_paths, summarize
+from tcc.drift import (
+    monitor_streams,
+    reference_draws,
+    stream_paths,
+    summarize,
+)
 
 
 def test_stream_leaves_out_the_enrolled_images_and_is_shuffled(tmp_path):
@@ -67,3 +72,38 @@ def test_each_stream_with_its_window_sizes_and_the_summary():
     assert by_size.loc[5, "alarm_score"] == pytest.approx(0.25)
     assert by_size.loc[5, "alarm_any"] >= by_size.loc[5, "alarm_score"]
     assert by_size.loc[5, "ok_rate"] == 1.0
+
+
+def test_reference_draws_keep_the_enrollment_out_of_the_windows(monkeypatch):
+    """
+    35 normal embeddings, references of 10 and windows of 10: each draw
+    tests 2 full windows (5 left out), none sharing an image with its
+    reference or with the other window; the seed fixes the draws, and the
+    rate is the share of windows under alpha.
+    """
+    calls = []
+
+    def spy(window, enrolled, permutations, rng, exact_splits):
+        calls.append((set(window[:, 0]), set(enrolled[:, 0])))
+        return 0.0 if len(calls) <= 2 else 1.0  # both windows of draw 0
+
+    monkeypatch.setattr("tcc.drift.mmd_test", spy)
+    embeddings = np.column_stack([np.arange(35), np.zeros(35)])
+    monitoring = {"seed": 0, "permutations": 10, "exact_splits": 0,
+                  "alpha": 0.01}
+
+    rates = reference_draws(embeddings, 10, 10, 3, monitoring)
+
+    assert rates.tolist() == [1.0, 0.0, 0.0]
+    assert len(calls) == 6
+    for window, enrolled in calls:
+        assert len(window) == 10 and len(enrolled) == 10
+        assert not window & enrolled
+    first, second = calls[0][0], calls[1][0]
+    assert not first & second and calls[0][1] == calls[1][1]
+    assert calls[0][1] != calls[2][1]  # another draw, another enrollment
+    again = []
+    monkeypatch.setattr("tcc.drift.mmd_test",
+                        lambda w, e, *_: again.append(set(e[:, 0])) or 1.0)
+    reference_draws(embeddings, 10, 10, 3, monitoring)
+    assert again[::2] == [enrolled for _, enrolled in calls[::2]]
