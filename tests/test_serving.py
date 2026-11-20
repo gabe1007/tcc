@@ -110,7 +110,8 @@ def serve(tmp_path):
     """
     def start(**overrides):
         config = {"model": "fake", "mlflow_dir": str(tmp_path / "mlflow"),
-                  "alias": "production", "max_loaded": 2, **overrides}
+                  "alias": "production", "max_loaded": 2,
+                  "log": str(tmp_path / "inspections.jsonl"), **overrides}
         return TestClient(create_app(config, FakeBackbone()))
     return start
 
@@ -205,7 +206,7 @@ def test_enrolled_image_is_ok_and_a_red_patch_is_a_defect(registry, serve):
     assert ok["score"] == pytest.approx(0, abs=1e-6)
     assert ok["heatmap_png"] is None
     assert list(ok["timings_ms"]) == ["decode", "wait", "product", "checks",
-                                      "features", "search"]
+                                      "features", "search", "signals"]
     assert list(defect["timings_ms"])[-1] == "heatmap"
     assert defect["decision"] == "defect"
     assert defect["score"] > defect["thresholds"]["high"]
@@ -266,6 +267,28 @@ def test_image_that_fails_a_check_is_invalid_without_running_the_model(
     assert model.calls == built
     assert inspect(model, product, noise(1))["decision"] != "invalid"
     assert model.calls == built + 1
+
+
+def test_image_in_which_the_mask_finds_no_product_is_invalid(monkeypatch):
+    """
+    With the mask on and no foreground patch, every distance would be 0 and
+    the image an OK with no product judged: it is invalid instead, with no
+    score and no drift signals. With one foreground patch, it is scored.
+    """
+    model = FakeBackbone()
+    product = toy_product(model)
+    product.report["settings"]["masking"] = True
+    found = np.zeros(16, bool)
+    monkeypatch.setattr("tcc.serving.background_mask", lambda *_: found)
+
+    result = inspect(model, product, noise(9))
+
+    assert result["decision"] == "invalid"
+    assert "mask found no product" in result["reason"]
+    assert result["score"] is None and result["median_distance"] is None
+    assert "embedding" not in result
+    found[5] = True
+    assert inspect(model, product, noise(9))["decision"] != "invalid"
 
 
 @pytest.mark.parametrize("content", [b"not an image", b""])

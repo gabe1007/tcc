@@ -1183,3 +1183,239 @@ medido. Os números valem para esta máquina; o hardware vai citado com eles.
 
 **Monografia:** Resultados (desempenho do serviço); Discussão (limite de um processo, custo da
 rotação na busca, memória do MPS).
+
+## D022 — Monitoramento sem rótulos e validação com mudança de luz (Estágio 5, parte 3) (20/11/2026)
+
+**Problema:** o limiar do cadastro não sobrevive a uma luz nova (D016: `shift_1` e `shift_4` levam a FAR a
+23–31%, e mais imagens da luz do treino não resolvem). A linha precisa perceber a mudança sem rótulos,
+para recadastrar. Mas a taxa de alarmes sozinha é um sinal fraco: nos fluxos sem rótulo do `vial`, ela
+muda só 2 a 6 pontos entre a luz do treino e as luzes misturadas, porque os defeitos dominam (D016).
+
+**Decisões, com o Gabriel em 20/11:**
+- **Referência: as N imagens do cadastro da versão.** São normais por construção, e o banco já guarda
+  as features delas, então o monitor não precisa de dado extra (coerente com o few-shot). Foi
+  descartada a janela de referência das primeiras imagens da produção (como no Evidently e no
+  NannyML): ela pode conter defeitos e não percebe uma luz errada desde o início. O risco aceito é o
+  poder baixo de um teste contra 10 imagens.
+- **Três sinais, comparados na validação:**
+  - **score**, o mesmo da decisão;
+  - **mediana das distâncias dos patches do produto ao banco**, a regra de triagem sugerida na pesquisa
+    bibliográfica (ShiftSplit-AD/NFAD): uma luz nova sobe as distâncias no produto inteiro, e um
+    defeito sobe só alguns patches, que vão para o top 1% do score;
+  - **embedding da imagem**, a média das features normalizadas dos patches do produto.
+- **Execução: um script sobre o registro de inspeções.** O serviço só grava uma linha JSON por
+  inspeção, e `python -m tcc.monitoring` calcula as janelas. Um endpoint de monitoramento poria
+  estado e testes a mais no serviço; painéis (Prometheus/Grafana) ficam para a monografia.
+
+**Desenho (`src/tcc/monitoring.py`, `configs/monitoring.yaml`; registro em `serving.py`):**
+- **Registro:** uma linha JSON por inspeção (`outputs/serving/inspections.jsonl`): hora, nome do
+  arquivo, produto, versão, decisão, score, mediana das distâncias, nitidez, tempos por etapa e o
+  embedding (384 valores). Sem mapa de calor. A gravação é feita dentro do cadeado, para as linhas
+  não se misturarem, e custa menos de 1 ms. Uma imagem inválida entra sem sinais. O registro deriva das
+  imagens e fica fora do Git (licença).
+- **Referência da versão:** os três sinais das N imagens do cadastro, calculados como o serviço os
+  calcula para uma imagem nova, mas com leave-one-out nos dois que dependem do banco (cada imagem
+  contra as outras e as rotações delas). Os scores da referência são exatamente os de calibração do
+  relatório (teste). Em produção, essa referência iria gravada com a versão no cadastro; aqui ela é
+  recalculada do `bank.pt`, que dá o mesmo resultado sem recadastrar os produtos.
+- **Janelas:** inspeções consecutivas da mesma versão, sem sobreposição; a última incompleta fica de
+  fora. Por janela:
+  - taxas de OK, revisão, defeito e inválida;
+  - score e mediana das distâncias contra a referência, por KS de duas amostras **unilateral** (alarme
+    só para valores maiores). Só distâncias maiores pioram a decisão, e os valores LOO da referência,
+    com banco de N − 1 imagens, já são um pouco maiores que os de uma imagem normal nova; um teste
+    bilateral poderia alarmar por essa diferença;
+  - embedding contra a referência por MMD com núcleo gaussiano (largura pela mediana das distâncias)
+    e teste de permutação. O p-valor conta a divisão observada entre as permutações e nunca é 0.
+
+**Parâmetros fixados antes da rodada de validação** (`configs/monitoring.yaml`, `configs/drift.yaml`):
+- janela W = 20; α = 0,01 por sinal e por janela, sem correção para três sinais; 1.000 permutações;
+  seed 0. O α é o critério escolhido para alarmar, não um nível garantido no score e na mediana: o KS
+  pressupõe amostras independentes, e aqui os valores LOO da referência compartilham as imagens do
+  banco com que as inspeções são pontuadas (revisão do Astra, abaixo);
+- referências: as versões em produção (`bottle` v2, `screw` v3, `vial` v2; N = 10, seed 0);
+- cada fluxo embaralhado com a seed 0, para as janelas serem parecidas entre si; as imagens do
+  cadastro saem dos fluxos pelo hash do arquivo.
+
+**Fluxos da validação (`src/tcc/drift.py`):** o serviço roda em processo próprio, com um registro só
+dele, e recebe os fluxos por HTTP.
+- **Luz do cadastro, sem drift** (um alarme aqui é falso alarme do monitor):
+  - `vial`: 322 normais (treino fora do banco e validação), em janelas de 20 e de 5;
+  - `vial`: `test_private` (276, sem rótulo, 72% defeituosas);
+  - `bottle` e `screw`: treino fora do banco (199 e 310) e teste inteiro (83 e 160).
+- **Outras luzes (`vial`):**
+  - `test_private_mixed` (276, sem rótulo, luzes misturadas), para comparar com o `test_private`;
+  - cada luz do `test_public`: uma janela de 20 (5 normais e 15 defeituosos) e uma de 5 só com os
+    normais.
+
+**Ajuste do desenho depois de uma rodada curta (o que foi visto antes da rodada completa):** uma rodada
+de 98 imagens, para conferir o código de ponta a ponta, incluiu 20 imagens do teste de `bottle` e as 20
+do `vial` sob `shift_1`. A janela de `bottle` (75% de defeitos) disparou os três sinais na luz do
+cadastro. Os conjuntos de teste são enriquecidos de defeitos (72% a 76%), muito acima de uma linha, e uma
+janela assim difere do cadastro em qualquer luz. Decisão, com o Gabriel: manter esses fluxos como caso
+de estresse (quanto cada sinal confunde defeito com luz) e acrescentar janelas de 5 só com normais,
+que representam uma linha de peças boas: os 5 frascos normais de cada luz e o fluxo estável de normais
+cortado também em janelas de 5 (64 janelas), para medir o falso alarme no mesmo tamanho. Com 5 contra
+10, o menor p-valor do KS é 1/3003, então α = 0,01 continua alcançável. Nenhum outro parâmetro mudou.
+
+**Verificação:**
+- **Testes rápidos (9 novos):**
+  - a linha do registro: campos da resposta, embedding igual ao cálculo em NumPy, sem mapa, inválida
+    sem sinais;
+  - sinais só nos patches do produto;
+  - referência igual à calibração do relatório e à busca por força bruta, com rotação;
+  - o teste unilateral só alarma para valores maiores;
+  - o MMD separa vetores deslocados e repete o p-valor com a mesma seed;
+  - janelas por versão, cada uma contra a sua referência, com inválidas fora dos testes;
+  - fluxos sem as imagens do cadastro e embaralhados, com tamanhos de janela por fluxo e o resumo.
+- **Teste lento:** a referência das três versões em produção reproduz os scores de calibração do
+  relatório (diferença relativa abaixo de 1e-5), com rotação no `bottle` e no `screw` e máscara no
+  `screw` e no `vial`.
+- **Injeção de bugs (D008):** 20 de 20 mutantes detectados. Exemplos: sem leave-one-out, vista girada
+  como imagem, teste unilateral invertido ou bilateral, p-valor que pode ser 0, sinal do MMD trocado,
+  janela incompleta ou sobreposta, referência da versão errada, mediana sobre todos os patches ou
+  trocada pela média, embedding sem normalizar, registro sem nome do arquivo. Um sobreviveu aos testes
+  rápidos (referência sem a máscara, porque o backbone falso não usa máscara) e é detectado pelo teste
+  lento no `screw`.
+- **Testes da validação (2) e injeção de bugs:** os fluxos tiram as imagens do cadastro e são
+  embaralhados pela seed; cada fluxo tem os seus tamanhos de janela, e o resumo conta as janelas por
+  tamanho. 7 de 7 mutantes de `drift.py` detectados (imagens do cadastro mantidas, sem embaralhar, seed
+  ignorada, tamanhos ignorados, "qualquer sinal" trocado por "todos", resumo sem o tamanho, linhas de
+  outro fluxo).
+
+**Resultados** (`outputs/drift/20261120-200249`; código ainda sem commit, base `6b7f298`; `bottle` v2,
+`screw` v3, `vial` v2 em todas as inspeções; 4 min para 1.801 inspeções, nenhuma inválida). Parcela das
+janelas com alarme em cada sinal:
+
+| Fluxo | Luz | W | Janelas | Score | Mediana das distâncias | Embedding |
+|---|---|---|---|---|---|---|
+| `vial`, normais | cadastro | 20 | 16 | 0 | 0 | 2 (12,5%) |
+| `vial`, normais | cadastro | 5 | 64 | 0 | 0 | 1 (1,6%) |
+| `bottle`, normais | cadastro | 20 | 9 | 0 | 0 | 0 |
+| `screw`, normais | cadastro | 20 | 15 | 0 | 0 | 0 |
+| `bottle`, teste (76% defeitos) | cadastro | 20 | 4 | 100% | 100% | 100% |
+| `screw`, teste (74% defeitos) | cadastro | 20 | 8 | 37,5% | 0 | 0 |
+| `vial`, `test_private` (72% defeitos) | cadastro | 20 | 13 | 46% | 23% | 7,7% |
+| `vial`, `test_private_mixed` (72% defeitos) | misturadas | 20 | 13 | 92% | 69% | 23% |
+
+Os 5 frascos normais de cada luz, uma janela cada (p-valores; alarme com p < 0,01, em negrito):
+
+| Luz | Score | Mediana das distâncias | Embedding | Revisão | Mediana: mudança contra as normais da luz do cadastro |
+|---|---|---|---|---|---|
+| `regular` | 0,52 | 0,52 | 0,19 | 0% | +6,5% |
+| `overexposed` | 0,52 | 0,030 | 0,052 | 20% | +20,4% |
+| `underexposed` | 0,52 | 0,030 | 0,078 | 20% | +31,7% |
+| `shift_1` | **0,0003** | 0,030 | 0,016 | 100% | +31,5% |
+| `shift_2` | 0,52 | 0,18 | 0,13 | 20% | +12,2% |
+| `shift_3` | 0,52 | 0,34 | 0,10 | 20% | +8,5% |
+| `shift_4` | **0,0020** | 0,030 | **0,0100** (10/1001) | 80% | +28,9% |
+
+Nas janelas de 20 do `test_public` (5 normais e 15 defeituosos por luz), a luz `regular` não alarmou em
+nenhum sinal, mas ficou perto do limite (p de 0,013 a 0,015). As outras seis alarmaram nos três sinais,
+exceto o score sob `shift_3` (p = 0,015).
+
+**Leitura** (o que foi verificado e o que é hipótese):
+1. **Numa linha de peças boas, o score achou as duas luzes que quebram o limiar.** Com 5 frascos, o KS
+   do score contra os scores LOO do cadastro alarmou sob `shift_1` e `shift_4`, as duas luzes do D016,
+   com o menor p-valor possível sob `shift_1` (1/3003). Não alarmou nas outras quatro, que mantêm a FAR
+   dentro do limite. A taxa de revisão mostra a mesma coisa (100% e 80%). É uma janela por luz: uma
+   observação, não uma taxa de detecção.
+2. **Score e mediana não deram falso alarme nas normais:** 0 de 40 janelas de 20 (16 do `vial`, 9 do
+   `bottle`, 15 do `screw`) e 0 de 64 janelas de 5 (`vial`). As janelas de 20 e de 5 do `vial` usam as
+   mesmas 322 imagens. Os dois testes são unilaterais contra valores LOO. No score, a média LOO fica
+   acima da média das normais novas nos três produtos (0,2023 contra 0,1983 no `vial`, 0,1166 contra
+   0,1149 no `screw`, 0,0900 contra 0,0876 no `bottle`), o que puxa o teste para o lado conservador; na
+   mediana, só no `bottle` (item 4).
+3. **O embedding deu falso alarme acima de α no cadastro do `vial`:** 2 de 16 janelas de 20. Conferido
+   (scripts exploratórios, fora do repositório):
+   - os embeddings do serviço e da referência são idênticos para as imagens cadastradas (diferença 0),
+     então não é erro de implementação;
+   - a validação não difere do treino: 0 alarmes nas janelas só de validação;
+   - sorteando 40 referências de 10 entre as normais registradas, com 500 permutações (a rodada usou
+     1.000), o falso alarme médio fica perto de α:
+     0,5% no `vial`, 0,8% no `screw` e 1,4% no `bottle`. Entre 88% e 93% dos sorteios não têm nenhum
+     alarme, e o pior chega a 6,7% a 22%.
+
+   O nível α do teste de permutação vale **em média entre cadastros**, não para um cadastro fixo, como
+   a garantia do limiar (D010, resultados seção 2). O cadastro de seed 0 do `vial` está na cauda.
+4. **A mediana das distâncias sobe com a luz, mas não chega a α com 5 imagens.** Nas normais, ela sobe
+   de 20% a 32% sob `overexposed`, `underexposed`, `shift_1` e `shift_4` (6,5% na luz do cadastro), e o KS
+   fica em p = 0,030 nas quatro. Ela muda também nas luzes que não pioram a decisão: é um sinal de que
+   a aquisição mudou, não de que o limiar quebrou. No `bottle`, o leave-one-out infla a referência
+   (média 0,0150 contra 0,0133 nas normais novas, p perto de 1). No `vial` e no `screw`, isso não ocorre
+   (0,0503 contra 0,0519; 0,0377 contra 0,0387).
+5. **Com muitos defeitos, nenhum sinal separa defeito de luz.** O score alarma com os defeitos em
+   qualquer luz (`screw` 37,5%, `bottle` 100%, `test_private` 46%). A regra de triagem se sustenta em
+   parte:
+   - mediana e embedding ficaram estáveis com os defeitos pequenos do `screw` (0 de 8), mas não com os
+     grandes do `bottle` (4 de 4);
+   - no `vial`, a mediana sobe 8% no `test_private` e 21% no `test_private_mixed` (o score, 31% e 39%),
+     na direção da hipótese, mas o `test_private` já alarma em 23% das janelas.
+
+   A composição de luzes do `test_private_mixed` não é conhecida.
+
+**Consequência para a produção (proposta, para a Discussão; redação revista com o Astra):**
+- **O alarme do score** (ou a taxa de revisão) contra os scores LOO do cadastro, numa linha com poucos
+  defeitos, **abre uma investigação**. Ele achou as luzes que quebram o limiar com poucas imagens e não
+  deu falso alarme. O recadastro, com imagens normais da luz nova aprovadas por um humano, só vem depois
+  de confirmar que a luz mudou. Nem a investigação nem o recadastro foram testados; ficam para a
+  monografia.
+- **Que mediana e embedding sirvam de aviso precoce é uma hipótese.** Os dois mudam também com luzes
+  que ainda não quebram o limiar, mas a rodada comparou condições de luz, sem medir com quanta
+  antecedência um alarme viria. Como gatilho de ação, não servem: o falso alarme do embedding depende do
+  cadastro, e a mediana precisa de janelas maiores que 5.
+- **Uma janela com muitos alarmes do score é ambígua.** Pode ser luz nova ou lote ruim, e sem rótulos
+  quem resolve é a revisão humana. O rótulo da revisão é o que separa os dois casos.
+
+**Limitações:**
+- Só 5 frascos normais por luz, numa janela, e uma só categoria com mudança de luz.
+- Uma referência por produto na rodada principal; a variação entre cadastros só foi vista no exercício
+  exploratório do embedding.
+- W e α fixados e não escolhidos; três sinais sem correção de multiplicidade.
+- Conjuntos de teste muito mais defeituosos que uma linha.
+
+**Revisão externa (Astra):** o Astra reprocessou o registro com as referências das versões
+registradas, reproduziu as 156 janelas e confirmou o resultado principal: entre os 5 frascos normais de
+cada luz, o score alarmou só sob `shift_1` e `shift_4`. Ele rodou a suíte inteira e o script das 40
+referências (mesmos 0,5%, 0,8% e 1,4%). Pontos aceitos:
+1. **O embedding também detecta `shift_1` quando o teste é exato** (análise posterior à rodada; a
+   tabela acima fica como saiu). Com 5 contra 10 há só 3.003 divisões, e todas podem ser contadas.
+   Recalculado aqui sobre o registro da rodada: p = 29/3003 = 0,00966 sob `shift_1` (as 1.000
+   permutações sorteadas deram 0,016) e 20/3003 = 0,00666 sob `shift_4`. Nas outras luzes, nenhum
+   alarme. No exato, o embedding acha as mesmas duas luzes que o score.
+   - **Problema operacional:** os grupos do registro compartilhavam uma só sequência aleatória.
+     Acrescentar inspeções de outro produto ao registro mudava as permutações de uma janela já
+     fechada do `vial`, e o Astra fez uma delas perder o alarme.
+   - **Correção:** o MMD é exato quando há até `exact_splits` = 10.000 divisões (janelas de 5); nas
+     maiores, cada janela sorteia as permutações com uma semente própria, da seed, do grupo (produto,
+     versão, fluxo) e do número da janela.
+   - **Efeito colateral, registrado:** com as sementes novas, o falso alarme do embedding nas 16 janelas
+     de 20 das normais do `vial` passou de 2 para 3. Essas janelas ficam perto de α, e o resultado
+     depende do sorteio das permutações; nas 64 janelas de 5 (exatas) continua 1. Os outros números da
+     tabela não mudam.
+2. **Máscara vazia dava OK com sinais inválidos.** Se a máscara não acha nenhum patch do produto, o
+   serviço zerava todas as distâncias: score 0 (OK), mediana e embedding NaN no registro.
+   - **Correção:** a imagem passa a ser `invalid` ("the background mask found no product"), sem score
+     nem sinais.
+   - **Também:** com todos os vetores iguais, a largura do núcleo ficava indefinida e o MMD devolvia
+     1/1001, um alarme. Agora devolve p = 1.
+3. **O "nível de até 3%" para qualquer sinal não é garantia.** O KS pressupõe amostras independentes,
+   o que não vale aqui (parâmetros, acima). O texto passou a tratar α como critério de alarme e a dar
+   os denominadores separados (item 2 da leitura). A contagem certa de inspeções é 1.801.
+4. **Redação da Discussão:** o alarme do score abre uma investigação, o recadastro depende de confirmar
+   a mudança de luz, e o aviso precoce é hipótese (consequência, acima).
+
+Testes depois das correções: 143 rápidos. Novos testes cobrem o MMD exato (10 divisões, independente
+do gerador), os vetores iguais, a janela que mantém o p-valor quando o registro recebe outro produto e
+a máscara vazia. Injeção de bugs: 5 de 6 detectados (sem o caminho exato, exato sem a divisão
+observada, sem a proteção dos vetores iguais, gerador compartilhado, máscara vazia pontuada). O que
+sobrevive tira o grupo da semente; é equivalente nos p-valores, porque só faz janelas de mesmo número
+em grupos diferentes usarem as mesmas permutações sobre dados diferentes.
+
+**A fazer antes da escrita:** refazer a rodada a partir do commit (como no D021), e levar a conferência
+das 40 referências para o notebook `10_monitoring`, com as permutações explícitas, porque os números já
+aparecem em `resultados.md`.
+
+**Monografia:** Arquitetura (registro e monitor); Resultados (tabelas acima); Discussão (o score como
+alarme acionável, o embedding como aviso, garantia em média entre cadastros também no monitor, defeito
+contra luz sem rótulos); Limitações.

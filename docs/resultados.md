@@ -27,6 +27,7 @@ saídas dos notebooks ou recalculado das execuções salvas em 20/11/2026.
   | `fewshot/20261115-183306` | `vial` sem máscara (D016) |
   | `reproduction/20261025-160652` | reprodução (D006) |
   | `loadtest/20261120-192836` | teste de carga do serviço, commit `96b71db` (D021) |
+  | `drift/20261120-200249` | validação do monitoramento, código ainda sem commit (D022) |
 
 - **Garantia 1/(N+1):** FAR esperada máxima da regra do máximo, em média entre cadastros, se as peças
   boas futuras forem permutáveis com as do cadastro (D010, D017, D018). Valores: 33,3% com N = 2, 16,7%
@@ -211,7 +212,51 @@ nenhuma das 383 imagens de teste, inclusive nas 7 luzes do `vial`, e também nã
 - **Saturação, não capacidade de escala:** o teste mostra o limite de um processo; o ganho de uma
   fila com mais workers não foi medido.
 
-## 8. O que isso responde da pergunta de pesquisa
+## 8. Monitoramento sem rótulos sob mudança de luz (Estágio 5, D022)
+
+**O monitor:** o serviço registra cada inspeção, e janelas de inspeções consecutivas são comparadas
+com as N imagens do cadastro da versão, sem rótulos, em três sinais:
+- o score, por KS unilateral contra os scores LOO;
+- a mediana das distâncias dos patches do produto ao banco, também por KS unilateral;
+- o embedding da imagem, por MMD com permutação.
+
+Os parâmetros (janela W = 20, α = 0,01 por sinal) foram fixados antes da rodada
+(`drift/20261120-200249`, código ainda sem commit).
+
+**Numa linha de peças boas** (os 5 frascos normais de cada luz, uma janela):
+- o score alarmou sob `shift_1` e `shift_4`, as duas luzes que quebram o limiar (seção 5), e em nenhuma
+  das outras quatro nem na luz do cadastro;
+- o embedding, com o teste exato sobre as 3.003 divisões (conferência posterior à rodada, D022), alarmou
+  nas mesmas duas (p = 0,0097 e 0,0067). Na rodada, com 1.000 permutações sorteadas, só sob `shift_4`;
+- a mediana das distâncias sobe de 20% a 32% sob quatro luzes, mas fica em p = 0,030 com 5 imagens.
+
+É uma janela por luz, uma observação.
+
+**Falso alarme do monitor** (normais da luz do cadastro):
+- score e mediana: 0 de 40 janelas de 20 (três produtos) e 0 de 64 janelas de 5 (`vial`, as mesmas
+  imagens). O α é o critério de alarme, não um nível garantido: os valores LOO da referência e as
+  inspeções dependem do mesmo cadastro;
+- embedding: 2 de 16 janelas de 20 no cadastro do `vial` (3 com as sementes por janela, D022); 1 de 64
+  nas de 5. Sorteando 40 referências entre as normais (500 permutações), a média fica perto de α
+  (0,5% a 1,4%). O nível do teste de permutação vale em média entre cadastros, como a garantia do
+  limiar (seção 2).
+
+**Com muitos defeitos, nenhum sinal separa defeito de luz.** Os conjuntos de teste têm de 72% a 76% de
+defeitos.
+- O score alarma nesses conjuntos em qualquer luz.
+- Mediana e embedding resistem aos defeitos pequenos do `screw` (0 de 8 janelas), não aos grandes do
+  `bottle` (4 de 4).
+- Do `test_private` para o `test_private_mixed`, a parcela de janelas com alarme sobe nos três sinais:
+  score de 46% para 92%, mediana de 23% para 69% e embedding de 8% para 23%.
+
+**Leitura para a produção:**
+- O alarme do score (ou a taxa de revisão) contra o cadastro abre uma investigação; o recadastro com a
+  luz nova depende de confirmar que a luz mudou.
+- Que mediana e embedding sirvam de aviso precoce é hipótese: eles mudam também com luzes que não
+  quebram o limiar, mas a antecedência do alerta não foi medida.
+- Separar um lote ruim de uma luz nova pede a revisão humana.
+
+## 9. O que isso responde da pergunta de pesquisa
 
 **Pergunta:** com N imagens normais, como calibrar o limiar sem defeitos, e com que FAR e defeitos não
 detectados, em condições normais e sob mudança de iluminação?
@@ -233,10 +278,11 @@ detectados, em condições normais e sob mudança de iluminação?
    - monitorar a taxa de alarmes e de revisão por produto.
 4. **Sob mudança de iluminação, a calibração do cadastro não vale.** Duas de seis luzes levam a FAR a
    22–31%, e mais imagens do cadastro não corrigem. A máscara de fundo protege só contra exposição. A
-   mudança precisa ser detectada pelo monitoramento e corrigida com recalibração, o que vai ser testado
-   no Estágio 5.
+   mudança precisa ser detectada pelo monitoramento e corrigida com recadastro. Sem rótulos, comparar
+   os scores da linha com os do cadastro achou as duas luzes nocivas com 5 peças boas, sem falso
+   alarme nas normais (seção 8). A investigação e o recadastro depois do alarme não foram testados.
 
-## 9. Em aberto e limitações
+## 10. Em aberto e limitações
 
 - **Em aberto:**
   - a causa da dificuldade do `manipulated_front` (mapas de calor sugeridos);
@@ -249,3 +295,5 @@ detectados, em condições normais e sob mudança de iluminação?
   - Decisões humanas da revisão não medidas.
   - Rotação e máscara declaradas pelo operador.
   - Desempenho do serviço medido numa só máquina (Apple M4 Pro), num processo só.
+  - Monitor validado numa só categoria com mudança de luz, com uma janela de 5 normais por luz e
+    conjuntos de teste muito mais defeituosos que uma linha.

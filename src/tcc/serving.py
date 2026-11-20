@@ -11,10 +11,13 @@ Each request sends one image of a product. The service:
    with the reason, and gets no score: it has to be taken again.
 3. Scores it as the experiments do (tcc.scoring): the distance of each patch
    to its nearest patch in the bank, the background zeroed when the product
-   uses the mask, and the mean of the top 1% distances.
+   uses the mask, and the mean of the top 1% distances. An image in which
+   the mask finds no product is invalid too.
 4. Decides with the two thresholds of the enrollment (D018): OK up to the
    low one, human review up to the high one, defect above it. On request,
    a heat map of the patch distances for the reviewer (render_heatmap).
+5. Logs the inspection, one JSON line, with the signals the monitoring
+   follows (drift_signals, tcc.monitoring).
 
 One process owns the GPU and serves one image at a time; queue and workers
 are out of scope (D020).
@@ -33,6 +36,7 @@ import time
 from collections import OrderedDict
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Literal
 
@@ -40,6 +44,7 @@ import cv2
 import mlflow
 import numpy as np
 import torch
+import torch.nn.functional as F
 import yaml
 from fastapi import FastAPI, HTTPException, UploadFile
 from pydantic import BaseModel
@@ -83,11 +88,25 @@ class Inspection(BaseModel):
     version: int
     decision: Literal["ok", "review", "defect", "invalid"]
     score: float | None
+    median_distance: float | None = None
     thresholds: dict[str, float]
     sharpness: float
     reason: str | None = None
     heatmap_png: str | None = None  # base64
     timings_ms: dict[str, float]
+
+
+def download(name: str, version: int) -> tuple[dict, torch.Tensor]:
+    """
+    Report and features (N, n_views, n_patches, dim) of one registered
+    version, the enrolled images with their rotations.
+    """
+    with tempfile.TemporaryDirectory() as folder:
+        folder = Path(mlflow.artifacts.download_artifacts(
+            f"models:/{name}/{version}", dst_path=folder))
+        report = json.loads((folder / "report.json").read_text())
+        saved = torch.load(folder / "bank.pt", weights_only=True)
+    return report, saved["features"]
 
 
 def load_product(name: str, version: int, model_name: str,
@@ -99,11 +118,7 @@ def load_product(name: str, version: int, model_name: str,
     blur cutoff was recorded (D019), as when the alias goes back to an old
     version.
     """
-    with tempfile.TemporaryDirectory() as folder:
-        folder = Path(mlflow.artifacts.download_artifacts(
-            f"models:/{name}/{version}", dst_path=folder))
-        report = json.loads((folder / "report.json").read_text())
-        saved = torch.load(folder / "bank.pt", weights_only=True)
+    report, features = download(name, version)
     settings = report["settings"]
     if (settings["model"], settings["dinov2_repo"]) != (model_name,
                                                          DINOV2_REPO):
@@ -117,7 +132,7 @@ def load_product(name: str, version: int, model_name: str,
             f"{name} v{version} has no blur cutoff (enrolled before D019): "
             f"enroll the product again"
         )
-    bank = build_memory_bank(saved["features"]).to(device)
+    bank = build_memory_bank(features).to(device)
     return Product(name, version, report, bank)
 
 
@@ -197,6 +212,47 @@ def render_heatmap(image: np.ndarray, patch_map: np.ndarray, vmax: float,
     return cv2.imencode(".png", blended)[1].tobytes()
 
 
+def foreground(features: torch.Tensor, grid, masking: bool) -> torch.Tensor:
+    """
+    The patches of the product, bool (n_patches,): all of them, or the
+    foreground of the background mask of the image itself.
+    """
+    if not masking:
+        return torch.ones(len(features), dtype=torch.bool)
+    return torch.from_numpy(background_mask(features.numpy(), grid))
+
+
+def drift_signals(features: torch.Tensor, distances: torch.Tensor,
+                  patches: torch.Tensor) -> dict:
+    """
+    What the monitoring follows besides the score (D022), over the patches
+    of the product: the median distance to the bank (the lower middle one),
+    which a change of light raises over the whole product and a defect only
+    in a few patches, and the embedding of the image, the mean of its
+    L2-normalized patch features.
+    """
+    return {"median_distance": distances[patches].median().item(),
+            "embedding": F.normalize(features[patches], dim=1).mean(dim=0)}
+
+
+def log_inspection(path: Path, image: str | None, result: dict,
+                   embedding: torch.Tensor | None):
+    """
+    Append the inspection to the log as one JSON line, without the heat
+    map: what the monitoring reads (tcc.monitoring).
+    """
+    record = {
+        "time": datetime.now().isoformat(timespec="milliseconds"),
+        "image": image,
+        **{key: value for key, value in result.items()
+           if key != "heatmap_png"},
+        "embedding": None if embedding is None
+        else [round(x, 6) for x in embedding.tolist()],
+    }
+    with path.open("a") as log:
+        log.write(json.dumps(record) + "\n")
+
+
 class Timer:
     """
     Milliseconds spent in each stage of a request, in order. The GPU stages
@@ -218,7 +274,7 @@ def inspect(model: torch.nn.Module, product: Product, image: np.ndarray,
             heatmap: bool = False, timer: Timer | None = None) -> dict:
     """
     Check, score and decide one RGB image of the product (module docstring),
-    with the time of each stage.
+    with the time of each stage and, unless invalid, the drift signals.
     """
     timer = timer or Timer()
     report, settings = product.report, product.report["settings"]
@@ -227,6 +283,7 @@ def inspect(model: torch.nn.Module, product: Product, image: np.ndarray,
     result = {"product": product.name, "version": product.version,
               "thresholds": report["thresholds"],
               "sharpness": round(value, 2), "score": None,
+              "median_distance": None,
               "timings_ms": timer.ms}  # filled as the stages run
 
     # The checks need no model: an invalid image never occupies the GPU
@@ -256,12 +313,18 @@ def inspect(model: torch.nn.Module, product: Product, image: np.ndarray,
     distances = nearest_neighbor_distances(
         query.to(product.bank.device), product.bank, SEARCH_CHUNK).cpu()
     timer.lap("search")
+    patches = foreground(query, grid, settings["masking"])
     if settings["masking"]:
-        mask = torch.from_numpy(background_mask(query.numpy(), grid))
-        distances[~mask] = 0
+        distances[~patches] = 0
         timer.lap("mask")
+    if not patches.any():
+        # Every distance would be 0, an OK with no product to judge
+        return {**result, "decision": "invalid",
+                "reason": "the background mask found no product"}
     score = image_score(distances)
-    result.update(score=score, decision=decide(score, low, high))
+    result.update(score=score, decision=decide(score, low, high),
+                  **drift_signals(query, distances, patches))
+    timer.lap("signals")
     if heatmap:
         png = render_heatmap(image, distances.reshape(grid).numpy(), high,
                              model.patch_size, resolution)
@@ -278,6 +341,8 @@ def create_app(config: dict | None = None,
     """
     if config is None:
         config = yaml.safe_load(CONFIG_PATH.read_text())
+    log_path = REPO_ROOT / config["log"]
+    log_path.parent.mkdir(parents=True, exist_ok=True)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -342,7 +407,10 @@ def create_app(config: dict | None = None,
             timer.lap("wait")  # behind other requests
             product = get_product(name)  # registry lookup, load if needed
             timer.lap("product")
-            return Inspection(**inspect(app.state.model, product, image,
-                                        heatmap, timer))
+            result = inspect(app.state.model, product, image, heatmap, timer)
+            embedding = result.pop("embedding", None)  # for the log only
+            # Under the lock, so that lines never interleave
+            log_inspection(log_path, file.filename, result, embedding)
+        return Inspection(**result)
 
     return app

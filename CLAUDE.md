@@ -69,12 +69,15 @@ Em partes, cada uma com testes e registro no `docs/decisoes.md`:
    - custos: o registro custa 1 ms por requisição e carregar um banco, 70 ms;
    - memória: busca em blocos de 16.384 linhas, que deixa o pool do MPS em 1,1 GB em vez de 2,8 GB.
    Cada resposta traz o tempo de cada etapa.
-3. **Monitoramento:**
-   - taxa de revisão e de alarmes;
-   - distribuição dos scores;
-   - drift nos embeddings.
-
-   Validar com a mudança de luz do `vial` (notebook 09: a luz aparece como salto na revisão).
+3. ~~**Monitoramento**~~ (D022, `monitoring.py`, `drift.py`, `configs/monitoring.yaml`,
+   `configs/drift.yaml`, `outputs/drift/20261120-200249`, a refazer do commit):
+   - o serviço registra cada inspeção em JSONL;
+   - janelas de 20 são comparadas com as N imagens do cadastro em três sinais: score (KS
+     unilateral), mediana das distâncias (KS unilateral) e embedding (MMD);
+   - resultado: com 5 frascos normais, o score acha `shift_1` e `shift_4`, sem falso alarme nas
+     normais;
+   - o embedding tem falso alarme que depende do cadastro;
+   - com muitos defeitos, nenhum sinal separa defeito de luz.
 4. **Escrita** depois do sistema pronto, a tempo do texto preliminar. Fontes: `docs/resultados.md` e
    `docs/decisoes.md`.
 

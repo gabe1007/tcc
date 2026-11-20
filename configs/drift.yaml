@@ -1,0 +1,44 @@
+# Validation of the monitoring with real changes of light (Stage 5, D022):
+# uv run python -m tcc.drift configs/drift.yaml
+# Window, alpha and tests come from the monitoring config, fixed before the run
+serving_config: configs/serving.yaml
+monitoring_config: configs/monitoring.yaml
+port: 8767
+seed: 0
+# Sent in this order, each stream shuffled with the seed; enrolled images
+# (by hash) are left out. windows: the window sizes the stream is cut in
+# (default: the size of the monitoring config)
+streams:
+  # Under the light of the enrollment: drift alarms are false alarms
+  vial_normal:
+    product: vial
+    folders: [data/mvtec_ad_2/vial/train/good, data/mvtec_ad_2/vial/validation/good]
+    pattern: "*.png"
+    windows: [20, 5]
+  # The 5 normal vials of each light, one window: a line of normal parts
+  vial_normal_regular: {product: vial, folders: [data/mvtec_ad_2/vial/test_public/good], pattern: "*_regular.png", windows: [5]}
+  vial_normal_overexposed: {product: vial, folders: [data/mvtec_ad_2/vial/test_public/good], pattern: "*_overexposed.png", windows: [5]}
+  vial_normal_underexposed: {product: vial, folders: [data/mvtec_ad_2/vial/test_public/good], pattern: "*_underexposed.png", windows: [5]}
+  vial_normal_shift_1: {product: vial, folders: [data/mvtec_ad_2/vial/test_public/good], pattern: "*_shift_1.png", windows: [5]}
+  vial_normal_shift_2: {product: vial, folders: [data/mvtec_ad_2/vial/test_public/good], pattern: "*_shift_2.png", windows: [5]}
+  vial_normal_shift_3: {product: vial, folders: [data/mvtec_ad_2/vial/test_public/good], pattern: "*_shift_3.png", windows: [5]}
+  vial_normal_shift_4: {product: vial, folders: [data/mvtec_ad_2/vial/test_public/good], pattern: "*_shift_4.png", windows: [5]}
+  # Test sets, with about three defective images in four. The private sets
+  # are unlabeled, 78 normal and 198 defective in each: under the light of
+  # the enrollment, and under mixed lights
+  vial_private_regular: {product: vial, folders: [data/mvtec_ad_2/vial/test_private], pattern: "*.png"}
+  vial_private_mixed: {product: vial, folders: [data/mvtec_ad_2/vial/test_private_mixed], pattern: "*.png"}
+  # One window per light, 5 normal and 15 defective vials
+  vial_regular: {product: vial, folders: [data/mvtec_ad_2/vial/test_public], pattern: "*/*_regular.png"}
+  vial_overexposed: {product: vial, folders: [data/mvtec_ad_2/vial/test_public], pattern: "*/*_overexposed.png"}
+  vial_underexposed: {product: vial, folders: [data/mvtec_ad_2/vial/test_public], pattern: "*/*_underexposed.png"}
+  vial_shift_1: {product: vial, folders: [data/mvtec_ad_2/vial/test_public], pattern: "*/*_shift_1.png"}
+  vial_shift_2: {product: vial, folders: [data/mvtec_ad_2/vial/test_public], pattern: "*/*_shift_2.png"}
+  vial_shift_3: {product: vial, folders: [data/mvtec_ad_2/vial/test_public], pattern: "*/*_shift_3.png"}
+  vial_shift_4: {product: vial, folders: [data/mvtec_ad_2/vial/test_public], pattern: "*/*_shift_4.png"}
+  # The other products have no change of light: stable streams only
+  bottle_normal: {product: bottle, folders: [data/mvtec_ad/bottle/train/good], pattern: "*.png"}
+  bottle_test: {product: bottle, folders: [data/mvtec_ad/bottle/test], pattern: "*/*.png"}
+  screw_normal: {product: screw, folders: [data/mvtec_ad/screw/train/good], pattern: "*.png"}
+  screw_test: {product: screw, folders: [data/mvtec_ad/screw/test], pattern: "*/*.png"}
+output_dir: outputs/drift

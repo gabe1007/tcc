@@ -6,3 +6,5 @@ alias: production
 # Products kept in memory; the least recently used leaves first. The banks of
 # bottle and screw take 270 MB each (N = 10 with 8 rotations), vial 46 MB
 max_loaded: 2
+# One JSON line per inspection, read by the monitoring (tcc.monitoring)
+log: outputs/serving/inspections.jsonl

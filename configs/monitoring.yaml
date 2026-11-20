@@ -1,0 +1,14 @@
+# Monitoring of the inspections logged by the service (Stage 5, D022):
+# uv run python -m tcc.monitoring configs/monitoring.yaml
+serving_config: configs/serving.yaml
+# Consecutive inspections of one product version compared with its enrollment
+window: 20
+# A window raises a drift alarm on a signal when its p-value is under alpha
+alpha: 0.01
+# MMD test of the embeddings: exact over all splits of the pooled sample
+# when there are at most exact_splits (3003 for a window of 5 against 10),
+# otherwise random permutations, seeded per product, version and window
+exact_splits: 10000
+permutations: 1000
+seed: 0
+output_dir: outputs/monitoring
