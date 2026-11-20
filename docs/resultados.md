@@ -167,17 +167,20 @@ Com N = 10, em %:
   nunca para rejeição direta (0,8%). Na linha, a mudança de luz apareceria como um salto na taxa de
   revisão.
 
-**Produtos registrados** (MLflow, alias `production`, commit `63196a2`, sem alterações locais; N = 10,
+**Produtos registrados** (MLflow, alias `production`, commit `ece6ca9`, sem alterações locais; N = 10,
 seed 0, nenhuma imagem recusada):
 
-| Produto | Versão | Rotação | Máscara | Limiar baixo | Limiar alto |
-|---|---|---|---|---|---|
-| `bottle` | v1 | sim | não | 0,1204 | 0,1628 |
-| `screw` | v2 | sim | sim | 0,1469 | 0,1947 |
-| `vial` | v1 | não | sim | 0,2445 | 0,3289 |
+| Produto | Versão | Rotação | Máscara | Limiar baixo | Limiar alto | Corte de nitidez |
+|---|---|---|---|---|---|---|
+| `bottle` | v2 | sim | não | 0,1204 | 0,1628 | 16,29 |
+| `screw` | v3 | sim | sim | 0,1469 | 0,1947 | 11,29 |
+| `vial` | v2 | não | sim | 0,2445 | 0,3289 | 38,24 |
 
-A v1 de `screw` foi feita antes da revisão do D018, com código não commitado. A v2 reproduz os mesmos
-limiares.
+**Histórico das versões:**
+- As versões anteriores (`bottle` v1, `screw` v1 e v2, `vial` v1) foram feitas antes de o relatório
+  gravar o corte de nitidez (D019).
+- A v1 de `screw` foi feita com código ainda não commitado.
+- Todas as versões têm os mesmos limiares: o cadastro é reproduzível.
 
 ## 7. O que isso responde da pergunta de pesquisa
 
