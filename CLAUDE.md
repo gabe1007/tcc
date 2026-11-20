@@ -55,7 +55,24 @@ O Estágio 5 é o mais apertado: manter serving e monitoramento enxutos.
 4. ~~**Propor as categorias**~~ (25/10/2026): `bottle` e `screw` + um cenário do MVTec AD 2; confirmar após
    a reprodução (ver D005).
 
-## Estágio 4 (em andamento desde 20/11/2026)
+## Estágio 5 (próximo, prazo 28/11/2026)
+
+Em partes, cada uma com testes e registro no `docs/decisoes.md`:
+1. **Serviço de inferência:**
+   - API que carrega `models:/<produto>@production`;
+   - devolve score, decisão (OK, revisão ou defeito) e mapa de calor;
+   - aplica às imagens da linha a checagem de nitidez do cadastro (D018).
+2. **Testes de carga:** throughput, latência p95/p99 e memória por produto.
+3. **Monitoramento:**
+   - taxa de revisão e de alarmes;
+   - distribuição dos scores;
+   - drift nos embeddings.
+
+   Validar com a mudança de luz do `vial` (notebook 09: a luz aparece como salto na revisão).
+4. **Escrita** depois do sistema pronto, a tempo do texto preliminar. Fontes: `docs/resultados.md` e
+   `docs/decisoes.md`.
+
+## Estágio 4 (concluído em 20/11/2026)
 
 1. ~~Cadastro de produto~~ (D018, `onboarding.py`, `configs/onboarding.yaml`):
    - Validação: ilegível, tamanho, resolução, duplicata e desfoque.
@@ -66,7 +83,11 @@ O Estágio 5 é o mais apertado: manter serving e monitoramento enxutos.
 2. ~~Faixa de revisão por N~~ (D018, notebook `09_review_band`, `results.review_bands`): a faixa tira
    dos alarmes automáticos a maior parte da FAR a partir de N ≈ 5, sem mudar o OK automático dos defeitos. Sob as
    luzes `shift_1` e `shift_4`, as peças boas vão para revisão, não para rejeição.
-3. Próximo: começar a escrita; Estágio 5 (serving carregando `models:/<produto>@production`).
+3. ~~Produtos registrados para o serving~~: `bottle` v1, `screw` v2 e `vial` v1 (N = 10, seed 0,
+   commit `63196a2`), no MLflow em `outputs/mlflow`.
+4. ~~Resultados consolidados~~ em `docs/resultados.md`, com a fonte de cada número dos Estágios 2 a 4.
+5. Escrita adiada para depois do Estágio 5, com o Gabriel em 20/11. O sistema ainda muda, e o Estágio
+   5 é o mais apertado.
 
 ## Estágio 3 (concluído em 15/11/2026)
 

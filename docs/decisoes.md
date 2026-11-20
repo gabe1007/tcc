@@ -897,3 +897,39 @@ conferidos. Três pontos aceitos e corrigidos:
 - Metodologia: critérios de validação fixados só em normais.
 - Resultados: tabela OK/revisão/defeito por N.
 - Discussão: garantia média contra FAR de um cadastro, e custo da revisão humana.
+
+## D019 — Revisão externa do encerramento do Estágio 4 (20/11/2026)
+
+**Contexto:** o Astra revisou o encerramento do Estágio 4 (cadastros limpos, `docs/resultados.md`) e
+reexecutou os testes, o notebook 09 e a conferência do MLflow. Os três produtos com alias `production`
+(`bottle` v1, `screw` v2, `vial` v1), os seus limiares e os hashes das 30 imagens conferem. Três pontos
+aceitos:
+
+**1. O corte de nitidez aplicado não ficava gravado.** O Estágio 5 vai aplicar às imagens da linha o
+mesmo corte do cadastro (D018). A mediana da nitidez é calculada antes de as quase duplicatas saírem, e
+o relatório só guardava a nitidez das aceitas, então o corte não podia ser reconstruído. O Astra
+reproduziu a diferença com fotos de `screw`: corte aplicado de 11,10 contra 11,61 reconstruído pelas
+aceitas.
+- **Correção:** `validate_images` devolve a mediana e o corte aplicados, e o relatório os grava em
+  `validation`, com `blur_ratio` e `duplicate_difference`.
+- **Teste:** um exemplo em que as duas medianas diferem (duas cópias da imagem mais nítida). Injeção de
+  bugs: corte igual à mediana e mediana tirada das aceitas, os dois detectados.
+- **Cadastros já registrados:** foram feitos sem o campo. Como nenhum teve imagem recusada, a mediana das
+  aceitas é a mesma que foi aplicada, e o corte pode ser reconstruído. Ainda assim, convém registrar
+  versões novas depois do commit, para o serviço ler sempre o mesmo campo.
+
+**2. Duas frases do `docs/resultados.md` estavam imprecisas.**
+- **Garantia:** "a menor garantia possível com N imagens" ganhou a restrição do D017: entre os
+  limiares escolhidos dentre os N scores, com as peças futuras permutáveis com as do cadastro.
+- **Defeitos e revisão:** o texto dizia que a faixa de revisão mandava "parte desses defeitos" (os
+  perdidos) para um humano. São grupos distintos. Os defeitos com OK automático não chegam à revisão;
+  a faixa atua só acima do limiar baixo (`screw`, N = 10: 24,2% OK automático, 39,2% em revisão, 36,7%
+  rejeitados direto).
+
+**3. A proporção dos conjuntos privados do `vial` foi conferida.** O Astra conferiu na fonte: 276 imagens
+em cada conjunto, 78 normais e 198 defeituosas. A contagem está na Tabela 4 do preprint e na Tabela 3 da
+versão publicada. O D016 cita "Tabela IV": na monografia, citar pela versão publicada (Tabela 3). A
+pendência sai do `docs/resultados.md`.
+
+**Monografia:** Arquitetura (validação repetida na linha com o corte do cadastro); Resultados (frases
+corrigidas); referência à versão publicada do MVTec AD 2.

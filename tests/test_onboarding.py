@@ -38,6 +38,7 @@ from tcc.onboarding import (
     register,
     review_thresholds,
     select_images,
+    sharpness,
     validate_images,
 )
 from tcc.reproduce import REPO_ROOT
@@ -119,7 +120,7 @@ def test_validation_rejects_each_problem_with_its_reason(toy_folder):
     The images returned must be the accepted ones, in the same order as
     their records: the bank is built from them and the report names them.
     """
-    images, accepted, rejected = validate_images(
+    images, accepted, rejected, _ = validate_images(
         select_images(toy_folder), CONFIG
     )
     assert [r["image"] for r in accepted] == [f"{c}.png" for c in "abcde"]
@@ -180,7 +181,7 @@ def test_validation_keeps_the_sharpest_copy_in_any_order(copies_folder,
     paths = select_images(copies_folder)
     if reverse:
         paths = paths[::-1]
-    _, accepted, rejected = validate_images(paths, CONFIG)
+    _, accepted, rejected, _ = validate_images(paths, CONFIG)
     names = [r["image"] for r in accepted]
     assert names == (["c.png", "b.png", "a.png"] if reverse
                      else ["a.png", "b.png", "c.png"])
@@ -189,13 +190,41 @@ def test_validation_keeps_the_sharpest_copy_in_any_order(copies_folder,
     assert reasons["0_softened.png"].startswith("duplicate of b.png")
 
 
+def test_validation_reports_the_blur_cutoff_it_applied(tmp_path):
+    """
+    Three noise images with contrast 100, 80 and 75 around gray 128
+    (sharpness about 1 : 0.64 : 0.56), plus two byte copies of the
+    sharpest. The median is taken before duplicates leave, so it is the
+    sharpness of the sharpest image (3 of 5 values), and the cutoff is
+    half of it: the 0.56 image passes. The median of the 3 accepted images
+    would be the 0.64 one, so serving could not rebuild the cutoff from
+    the report without it (D019).
+    """
+    rng = np.random.default_rng(0)
+    for name, contrast in [("a", 100), ("b", 80), ("c", 75)]:
+        noise = rng.uniform(-contrast, contrast, (56, 56, 3))
+        write(tmp_path / f"{name}.png", (128 + noise).astype(np.uint8))
+    for copy in ("d", "e"):
+        shutil.copy(tmp_path / "a.png", tmp_path / f"{copy}.png")
+    _, accepted, rejected, cuts = validate_images(select_images(tmp_path),
+                                                  CONFIG)
+    assert [r["image"] for r in accepted] == ["a.png", "b.png", "c.png"]
+    assert [r["image"] for r in rejected] == ["d.png", "e.png"]
+    first = sharpness(cv2.cvtColor(cv2.imread(str(tmp_path / "a.png")),
+                                   cv2.COLOR_BGR2RGB))
+    assert cuts["sharpness_median"] == pytest.approx(first)
+    assert cuts["blur_cutoff"] == pytest.approx(0.5 * first)
+    from_accepted = np.median([r["sharpness"] for r in accepted])
+    assert from_accepted < 0.7 * cuts["sharpness_median"]
+
+
 def test_validation_rejects_images_under_the_resolution(toy_folder):
     """
     With a model resolution above the image size (56 px), every image is
     rejected for its smaller edge: upscaling would invent detail the camera
     did not capture.
     """
-    images, _, rejected = validate_images(
+    images, _, rejected, _ = validate_images(
         select_images(toy_folder), {**CONFIG, "resolution": 57}
     )
     assert images == []
@@ -220,7 +249,7 @@ def test_calibration_scores_are_leave_one_out(toy_folder):
     assert names == [f"{c}.png" for c in "abcde"]
     assert bank.shape == (5, len(ROTATION_ANGLES), 16, 3)
     assert grid == (4, 4)
-    images, _, _ = validate_images(select_images(toy_folder), CONFIG)
+    images, _, _, _ = validate_images(select_images(toy_folder), CONFIG)
     queries, _ = extract_features(FakeBackbone(), images, 56)
     for i, record in enumerate(report["images"]):
         views = [
@@ -250,6 +279,8 @@ def test_report_thresholds_and_rejections(toy_folder):
     scores = np.array([r["calibration_score"] for r in report["images"]])
     assert report["thresholds"] == {"low": scores.max(),
                                     "high": 2 * scores.max() - scores.min()}
+    assert report["validation"]["blur_ratio"] == 0.5
+    assert report["validation"]["blur_cutoff"] > 0
     assert report["guaranteed_far"] == pytest.approx(1 / 6)
     # The bound is never shown without its condition (D018, review)
     assert "average over enrollments" in report["guarantee_condition"]
@@ -381,7 +412,7 @@ def test_validation_accepts_every_training_normal(category):
     if not folder.exists():
         pytest.skip(f"{folder} is missing")
     config = {**CONFIG, "resolution": 672}
-    _, accepted, rejected = validate_images(select_images(folder), config)
+    _, accepted, rejected, _ = validate_images(select_images(folder), config)
     assert rejected == []
     assert len(accepted) == len(select_images(folder))
 

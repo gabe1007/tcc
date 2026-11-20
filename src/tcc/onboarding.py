@@ -109,7 +109,7 @@ def thumbnail(image: np.ndarray) -> np.ndarray:
 
 def validate_images(
     paths: list[Path], config: dict
-) -> tuple[list[np.ndarray], list[dict], list[dict]]:
+) -> tuple[list[np.ndarray], list[dict], list[dict], dict]:
     """
     Split the images into accepted and rejected, keeping the order of paths.
 
@@ -128,7 +128,11 @@ def validate_images(
     whole.
 
     Returns (images RGB, accepted records with name, SHA-256 and sharpness,
-    rejected records with name and reason), both in the order of paths.
+    rejected records with name and reason, both in the order of paths, and
+    the cuts applied: the sharpness median and the blur cutoff). The median
+    includes near duplicates rejected later, so the cutoff cannot be
+    rebuilt from the accepted images: it is returned for the report, and
+    serving applies the same cutoff to the line (D019).
     """
     readable, rejected = [], []
     for path in paths:
@@ -138,7 +142,8 @@ def validate_images(
         else:
             readable.append((path, cv2.cvtColor(image, cv2.COLOR_BGR2RGB)))
     if not readable:
-        return [], [], rejected
+        return [], [], rejected, {"sharpness_median": None,
+                                  "blur_cutoff": None}
 
     size = Counter(image.shape[:2] for _, image in readable).most_common(1)
     size = size[0][0]
@@ -157,9 +162,10 @@ def validate_images(
 
     values = [sharpness(image) for _, image in sized]
     median = float(np.median(values)) if values else 0.0
+    cutoff = config["blur_ratio"] * median
     sharp = []  # (path, image, sharpness)
     for (path, image), value in zip(sized, values):
-        if value < config["blur_ratio"] * median:
+        if value < cutoff:
             rejected.append({
                 "image": path.name,
                 "reason": (f"blurred: sharpness {value:.1f} under "
@@ -197,7 +203,8 @@ def validate_images(
         })
     order = {path.name: i for i, path in enumerate(paths)}
     rejected.sort(key=lambda record: order[record["image"]])
-    return images, accepted, rejected
+    cuts = {"sharpness_median": median, "blur_cutoff": cutoff}
+    return images, accepted, rejected, cuts
 
 
 def build_product(
@@ -291,10 +298,11 @@ def onboard(
 ) -> tuple[dict, torch.Tensor, tuple[int, int]]:
     """
     Validate, build and calibrate one product. Returns the report (images,
-    rejections, thresholds, guarantee, warnings, settings), the bank and
-    the patch grid. Raises ValueError with fewer than two accepted images.
+    rejections, validation cuts, thresholds, guarantee, warnings,
+    settings), the bank and the patch grid. Raises ValueError with fewer
+    than two accepted images.
     """
-    images, accepted, rejected = validate_images(paths, config)
+    images, accepted, rejected, cuts = validate_images(paths, config)
     if len(images) < MIN_IMAGES:
         raise ValueError(
             f"{len(images)} image(s) accepted, at least {MIN_IMAGES} needed "
@@ -313,6 +321,9 @@ def onboard(
         "n_images": len(images),
         "images": accepted,
         "rejected": rejected,
+        # The cuts applied, for serving to repeat them on the line
+        "validation": {**cuts, "blur_ratio": config["blur_ratio"],
+                       "duplicate_difference": config["duplicate_difference"]},
         "thresholds": {"low": low, "high": high},
         "guaranteed_far": 1 / (len(images) + 1),
         "guarantee_condition": GUARANTEE_CONDITION,
