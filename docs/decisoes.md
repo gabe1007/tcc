@@ -933,3 +933,118 @@ pendência sai do `docs/resultados.md`.
 
 **Monografia:** Arquitetura (validação repetida na linha com o corte do cadastro); Resultados (frases
 corrigidas); referência à versão publicada do MVTec AD 2.
+
+## D020 — Serviço de inferência enxuto (Estágio 5, parte 1) (20/11/2026)
+
+**Problema:** a arquitetura do CLAUDE.md previa API em container, fila, workers horizontais e FAISS. O
+Estágio 5 é o mais apertado (prazo 28/11), e a pergunta de pesquisa não depende de escala.
+
+**Opções e decisões, com o Gabriel em 20/11:**
+- **Framework:** FastAPI. Valida as requisições e gera a documentação OpenAPI. Flask e
+  BentoML/LitServe foram descartados: o primeiro não tem essas duas coisas, e o segundo traz mais
+  dependências e mais coisa a explicar.
+- **Sem container, sem fila (Redis), sem workers.** Escalar mudaria muita coisa no sistema, e para o
+  TCC seria só overhead. No Mac, o container ainda perderia a GPU (MPS), e a latência medida nele não
+  seria comparável. Um processo só, dono da GPU, atende uma imagem por vez.
+- **kNN exato em PyTorch, sem FAISS.** Revisa a nota do D003 de que o FAISS voltaria a ser avaliado no
+  serving. O FAISS exato (`IndexFlatIP`) faz a mesma conta, só mudaria a velocidade, e no macOS ainda
+  esbarra no conflito de OpenMP. O FAISS aproximado mudaria os scores, e os limiares calibrados no
+  cadastro deixariam de valer.
+
+**Desenho (`src/tcc/serving.py`, `configs/serving.yaml`):**
+- **Rotas:** `POST /products/{produto}/inspect` (imagem; `heatmap=true` opcional),
+  `GET /products/{produto}` (versão, limiares, garantia, avisos) e `GET /health`.
+- **Versão:** a cada requisição, o serviço consulta qual versão tem o alias `production`. Um cadastro
+  novo vale a partir da próxima requisição, sem reiniciar o serviço. O custo dessa consulta entra no
+  teste de carga.
+- **Memória:** no máximo `max_loaded` = 2 produtos carregados (270 MB por banco em `bottle` e `screw`,
+  46 MB em `vial`). Sai o usado há mais tempo, e a vaga é aberta antes de carregar o novo, para a
+  memória nunca passar do limite.
+- **Checagens na linha, antes de rodar o modelo:**
+  - lado menor abaixo da resolução;
+  - grade de patches diferente da do cadastro, calculada pelas dimensões (o relatório não grava o
+    tamanho da imagem, mas a grade é o que o banco exige);
+  - nitidez abaixo do corte gravado no cadastro (D019).
+
+  Uma imagem que falha volta como `invalid`, com o motivo e sem score: é preciso refazer a captura.
+- **Score:** o mesmo dos experimentos (vizinho mais próximo no banco, fundo zerado quando o produto usa
+  máscara, média do 1% maior). A decisão segue os dois limiares do D018.
+- **Mapa de calor:** PNG em base64 com as distâncias por patch sobre a imagem. Cores mais quentes
+  indicam distâncias maiores, e a escala satura no limiar alto, para a mesma cor significar o mesmo em
+  todas as imagens do produto. A cor não marca exatamente quais patches passam do limiar: a paleta
+  JET já fica vermelha a 90% dele (revisão abaixo). A grade é posta sobre a região que o modelo vê
+  (imagem redimensionada e cortada em patches inteiros).
+- **Erros:** produto ou alias inexistente dá 404, e arquivo vazio ou que não é imagem dá 400. Um produto
+  cadastrado com outro backbone, ou sem o corte de nitidez (antes do D019), dá 409.
+
+**Verificação:**
+- **Testes rápidos (13, backbone falso):**
+  - faixas de decisão nos limites;
+  - score igual a um cálculo independente em NumPy;
+  - imagem cadastrada é OK, e um patch pintado de vermelho é defeito, com o mapa vermelho no lugar
+    certo;
+  - mapa em imagem não quadrada com corte;
+  - os três motivos de `invalid`;
+  - erros;
+  - versão nova servida na requisição seguinte;
+  - qual produto sai da memória.
+- **Teste lento:** o serviço dá às imagens de teste (boas e defeituosas, 6 por categoria) o mesmo
+  score do sorteio de seed 0, N = 5, nas tabelas dos experimentos de `bottle`, `screw` e `vial`, com
+  diferença relativa abaixo de 1e-5.
+- **Injeção de bugs (D008):** 13 de 13 mutantes detectados. Entre eles: limites das faixas, máscara
+  removida, sem troca de versão, ordem da memória, checagens desligadas, mapa com linhas e colunas
+  trocadas e score pela média.
+- **O corte de nitidez não barra nenhuma imagem de teste:** de 383 imagens, nenhuma ficou abaixo do
+  corte (o teste inteiro de `bottle`, 83, e de `screw`, 160, e o teste público do `vial` nas 7 luzes,
+  140). A menor folga é num defeito de `bottle` (17,2 contra o corte de 16,3). No `vial`, a
+  superexposição chega a 42,8 contra 38,2. A subexposição tem nitidez maior (cerca de 119), por causa
+  do ruído. A checagem de nitidez não detecta mudança de luz: isso fica com o monitoramento (parte 3).
+- **Uso real:** o serviço, com os produtos registrados, deu as decisões esperadas. Exemplos: `bottle`
+  `broken_large/000` foi defeito, e `vial` `good/000_shift_1` foi para revisão. As primeiras medidas,
+  ainda sem teste de carga, ficaram entre 160 e 400 ms por imagem no MPS, alternando os três produtos
+  com dois na memória. O mapa de calor acrescenta cerca de 50 a 100 ms.
+
+**Revisão externa (Astra):** o Astra confirmou de forma independente os scores, as três faixas, a troca
+de versão, os 131 testes (com os lentos), as duas decisões pela API e a nitidez das 383 fotos. A
+revisão rodou em CPU; a latência no MPS e a injeção de bugs ficaram fora. Ele apontou três problemas e
+uma descrição imprecisa, todos aceitos:
+1. **As checagens de grade e nitidez vinham depois do DINOv2.** Uma foto desfocada ou de proporção
+   errada ocupava o modelo antes de receber `invalid`, e uma imagem muito alongada podia esgotar a
+   memória antes da recusa.
+   - **Correção:** a grade passou a ser calculada só pelas dimensões (`features.patch_grid`), com a
+     regra do torchvision: o lado menor vai à resolução, o outro é escalado e truncado, e sobram só
+     patches inteiros. A ordem ficou resolução, grade, nitidez e só então o modelo.
+   - **Testes:** `patch_grid` igual à grade do `prepare` em 8 tamanhos. Um deles, 700 × 729, separa
+     truncar (49 patches) de arredondar (50) e confirmou que o torchvision trunca. Um backbone que
+     conta as chamadas mostra que nenhuma imagem inválida roda o modelo, incluindo uma de 56 × 2000.
+2. **Um arquivo vazio dava HTTP 500**, porque o OpenCV lança erro com zero bytes em vez de devolver
+   `None`. Agora dá 400, como um arquivo ilegível, e o teste cobre os dois casos.
+3. **Voltar o alias para um cadastro antigo quebrava a inspeção.** `bottle` v1, `screw` v1 e v2 e
+   `vial` v1 não têm `validation.blur_cutoff`. O serviço carregava o banco e falhava com `KeyError` no
+   meio da inspeção. Agora a versão é validada ao carregar e devolve 409 com a orientação de
+   recadastrar o produto. O teste volta o alias para uma versão sem o campo. As versões em produção
+   hoje têm o campo.
+4. **Mapa de calor:** eu tinha dito que vermelho queria dizer "acima do limiar alto". A descrição fiel
+   é a do desenho acima. Se o operador precisar saber exatamente quais regiões passam do limiar, é
+   preciso uma marcação explícita (por exemplo, um contorno), que fica como melhoria possível.
+
+Depois das correções: 16 testes rápidos do serviço e 8 da grade, 129 rápidos ao todo, e os 3 lentos
+passam. A injeção de bugs pegou 18 de 18 mutantes. Os novos são: modelo rodando antes das checagens,
+sem a checagem de arquivo vazio, sem a validação do corte, grade arredondada em vez de truncada e
+orientação da grade trocada. O mutante do arredondamento sobreviveu na primeira rodada e motivou o
+tamanho 700 × 729.
+
+**Consequência:** o serviço atende uma imagem por vez num único processo. O throughput fica limitado
+pela GPU de uma máquina, e esse limite será medido na parte 2.
+
+**Para escalar (para a monografia, como trabalho futuro):**
+- imagem de container e orquestrador;
+- fila entre a câmera e os workers, com um worker por GPU;
+- requisições agrupadas em lotes na GPU;
+- registro do MLflow como serviço, com os artefatos num armazenamento de objetos, no lugar de sqlite
+  e pasta local;
+- banco em FAISS exato, ou dividido entre GPUs, se a busca dominar o tempo;
+- produtos distribuídos entre workers.
+
+**Monografia:** Arquitetura e Implementação (serviço); Discussão (o que muda para escalar; por que não
+FAISS aproximado).

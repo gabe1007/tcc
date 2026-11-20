@@ -1,0 +1,8 @@
+# Inference service (Stage 5, D020): uv run uvicorn tcc.serving:create_app --factory
+# Products come from the registry of the enrollments (configs/onboarding.yaml)
+model: dinov2_vits14
+mlflow_dir: outputs/mlflow
+alias: production
+# Products kept in memory; the least recently used leaves first. The banks of
+# bottle and screw take 270 MB each (N = 10 with 8 rotations), vial 46 MB
+max_loaded: 2

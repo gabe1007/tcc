@@ -95,6 +95,21 @@ def prepare(
     return tensor[:, :height, :width], grid
 
 
+def patch_grid(
+    height: int, width: int, resolution: int, patch_size: int
+) -> tuple[int, int]:
+    """
+    Patch grid of an image of that size, without resizing it: the rule of
+    make_transform and prepare (smaller edge to `resolution`, the other one
+    scaled and truncated as torchvision does, then whole patches only).
+    """
+    short, long = sorted((height, width))
+    long = int(resolution * long / short)
+    if height <= width:
+        return resolution // patch_size, long // patch_size
+    return long // patch_size, resolution // patch_size
+
+
 @torch.inference_mode()
 def extract_features(
     model: torch.nn.Module,

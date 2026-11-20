@@ -20,6 +20,7 @@ from tcc.features import (
     extract_features,
     load_image,
     make_transform,
+    patch_grid,
     prepare,
     rotate,
 )
@@ -174,6 +175,23 @@ class FakeBackbone(torch.nn.Module):
     def get_intermediate_layers(self, batch):
         tokens = torch.nn.functional.avg_pool2d(batch, self.patch_size)
         return (tokens.flatten(2).transpose(1, 2),)
+
+
+@pytest.mark.parametrize("height, width", [
+    (900, 900), (1900, 1400), (1400, 1900), (101, 257), (257, 101),
+    (673, 1000), (56, 2000), (700, 729),
+])
+def test_patch_grid_from_the_size_equals_the_grid_of_prepare(height, width):
+    """
+    The grid computed from the image size alone, which serving checks
+    before running the model, is the grid of the resized and cropped
+    tensor, for square, portrait, landscape and odd sizes. At 700 x 729 the
+    longer edge becomes 699.84 px: truncated, 49 patches; rounded, 50.
+    """
+    resolution, patch_size = 672, 14
+    image = np.zeros((height, width, 3), np.uint8)
+    _, grid = prepare(image, make_transform(resolution), patch_size)
+    assert patch_grid(height, width, resolution, patch_size) == grid
 
 
 def test_extract_features_keeps_image_order_across_batches():

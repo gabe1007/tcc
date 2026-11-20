@@ -340,6 +340,17 @@ def onboard(
     return report, bank, grid
 
 
+def use_registry(config: dict) -> Path:
+    """
+    Point MLflow to the tracking store under config["mlflow_dir"], shared
+    by the experiments, the enrollments and serving. Returns the folder.
+    """
+    mlflow_dir = REPO_ROOT / config["mlflow_dir"]
+    mlflow_dir.mkdir(parents=True, exist_ok=True)
+    mlflow.set_tracking_uri(f"sqlite:///{mlflow_dir / 'mlflow.db'}")
+    return mlflow_dir
+
+
 def register(run_dir: Path, report: dict, config: dict) -> int:
     """
     Log the enrollment as one MLflow run (settings as parameters,
@@ -348,9 +359,7 @@ def register(run_dir: Path, report: dict, config: dict) -> int:
     store and artifacts under config["mlflow_dir"], shared with the
     experiments. Returns the version number.
     """
-    mlflow_dir = REPO_ROOT / config["mlflow_dir"]
-    mlflow_dir.mkdir(parents=True, exist_ok=True)
-    mlflow.set_tracking_uri(f"sqlite:///{mlflow_dir / 'mlflow.db'}")
+    mlflow_dir = use_registry(config)
     name = config["mlflow_experiment"]
     if mlflow.get_experiment_by_name(name) is None:
         mlflow.create_experiment(

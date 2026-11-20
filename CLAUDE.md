@@ -58,10 +58,11 @@ O Estágio 5 é o mais apertado: manter serving e monitoramento enxutos.
 ## Estágio 5 (próximo, prazo 28/11/2026)
 
 Em partes, cada uma com testes e registro no `docs/decisoes.md`:
-1. **Serviço de inferência:**
-   - API que carrega `models:/<produto>@production`;
-   - devolve score, decisão (OK, revisão ou defeito) e mapa de calor;
-   - aplica às imagens da linha a checagem de nitidez do cadastro (D018).
+1. ~~**Serviço de inferência**~~ (D020, `serving.py`, `configs/serving.yaml`): FastAPI, sem container,
+   fila ou workers, kNN exato em PyTorch. Carrega a versão `production` de cada produto (dois na
+   memória) e devolve score, decisão (OK, revisão, defeito ou imagem inválida) e mapa de calor.
+   Aplica à linha a resolução, a grade e o corte de nitidez do cadastro. Subir com
+   `uv run uvicorn tcc.serving:create_app --factory`.
 2. **Testes de carga:** throughput, latência p95/p99 e memória por produto.
 3. **Monitoramento:**
    - taxa de revisão e de alarmes;
@@ -127,7 +128,7 @@ Conferir os detalhes abaixo no código oficial antes de implementar.
 - **Banco de memória:** os embeddings de todos os patches das N imagens normais de referência.
 - **Score por patch:** distância de cosseno ao vizinho mais próximo no banco (kNN com k = 1, exato). Nos
   experimentos o kNN é feito em PyTorch, não em FAISS, por conflito de OpenMP no macOS (ver D003 em
-  `docs/decisoes.md`). O FAISS volta a ser avaliado no serving.
+  `docs/decisoes.md`). O serving também usa o kNN em PyTorch (D020).
 - **Score da imagem:** média do 1% de patches com maior distância.
 - **Opções:** máscara de primeiro plano via PCA (útil em objetos; falha em texturas e close-ups) e aumento
   por rotação das referências (pode mascarar defeitos de rotação).
@@ -163,8 +164,9 @@ Conferir os detalhes abaixo no código oficial antes de implementar.
   banco de memória → calibração do limiar → avaliação com critério mínimo → registro versionado.
 - **Decisão com dois limiares:** abaixo do limiar baixo = OK; entre os dois = revisão humana (com mapa de
   calor); acima do alto = defeito. As decisões da revisão humana viram rótulos para recalibrar.
-- **Serving:** API em container, fila e workers horizontais, FAISS, banco por produto carregado sob
-  demanda. Testes de carga: throughput, latência p95/p99, memória por produto.
+- **Serving:** API num processo só, dono da GPU, com banco por produto carregado sob demanda. Container,
+  fila, workers horizontais e FAISS ficaram fora do TCC (D020) e entram na monografia como o caminho
+  para escalar. Testes de carga: throughput, latência p95/p99, memória por produto.
 - **Monitoramento:** distribuição dos scores de imagens normais e taxa de alarmes por produto, drift nos
   embeddings (ex.: PCA + teste de duas amostras), métricas operacionais. Validar com a mudança de
   iluminação do MVTec AD 2.
