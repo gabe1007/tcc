@@ -27,7 +27,7 @@ saídas dos notebooks ou recalculado das execuções salvas em 20/11/2026.
   | `fewshot/20261115-183306` | `vial` sem máscara (D016) |
   | `reproduction/20261025-160652` | reprodução (D006) |
   | `loadtest/20261120-192836` | teste de carga do serviço, commit `96b71db` (D021) |
-  | `drift/20261120-202916` | validação do monitoramento, commit `2c49e00` (D022, notebook 10) |
+  | `drift/20261120-205411` | validação do monitoramento, commit `ef860d8` (D022, notebook 10) |
 
 - **Garantia 1/(N+1):** FAR esperada máxima da regra do máximo, em média entre cadastros, se as peças
   boas futuras forem permutáveis com as do cadastro (D010, D017, D018). Valores: 33,3% com N = 2, 16,7%
@@ -221,7 +221,7 @@ com as N imagens do cadastro da versão, sem rótulos, em três sinais:
 - o embedding da imagem, por MMD com permutação (exato nas janelas de 5).
 
 Os parâmetros (janela W = 20, α = 0,01 por sinal) foram fixados antes da rodada
-(`drift/20261120-202916`, commit `2c49e00`, sem alterações locais; figura
+(`drift/20261120-205411`, commit `ef860d8`, sem alterações locais; figura
 `outputs/figures/10_monitoring_lights.png`).
 
 **Numa linha de peças boas** (os 5 frascos normais de cada luz, uma janela):
@@ -236,10 +236,11 @@ Os parâmetros (janela W = 20, α = 0,01 por sinal) foram fixados antes da rodad
 - score e mediana: 0 de 40 janelas de 20 (três produtos) e 0 de 64 janelas de 5 (`vial`, as mesmas
   imagens). O α é o critério de alarme, não um nível garantido: os valores LOO da referência e as
   inspeções dependem do mesmo cadastro;
-- embedding: 3 de 16 janelas de 20 e 1 de 64 de 5 no cadastro do `vial`; nenhuma no `bottle` e no
-  `screw`. Sorteando 40 referências de 10 entre as normais (1.000 permutações, notebook 10), a média
+- embedding: 1 de 16 janelas de 20 e 1 de 64 de 5 no cadastro do `vial`; nenhuma no `bottle` e no
+  `screw`. Algumas janelas de 20 ficam tão perto de α que o alarme depende da semente das permutações
+  (2 e 3 de 16 em versões anteriores, D022). Sorteando 40 referências de 10 entre as normais (1.000 permutações, notebook 10), a média
   fica perto de α (0,8% a 1,5%), e de 87,5% a 95% dos sorteios não alarmam nenhuma vez; o pior chega
-  a 13% a 40%. O cadastro do `vial` (18,8%) está nessa cauda. O nível do teste de permutação vale em
+  a 13% a 40%. O cadastro do `vial` (6,2%) fica acima da média. O nível do teste de permutação vale em
   média entre cadastros, como a garantia do limiar (seção 2).
 
 **Com muitos defeitos, nenhum sinal separa defeito de luz.** Os conjuntos de teste têm de 72% a 76% de

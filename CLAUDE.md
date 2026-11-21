@@ -70,7 +70,7 @@ Em partes, cada uma com testes e registro no `docs/decisoes.md`:
    - memória: busca em blocos de 16.384 linhas, que deixa o pool do MPS em 1,1 GB em vez de 2,8 GB.
    Cada resposta traz o tempo de cada etapa.
 3. ~~**Monitoramento**~~ (D022, `monitoring.py`, `drift.py`, `configs/monitoring.yaml`,
-   `configs/drift.yaml`, `outputs/drift/20261120-202916`, notebook `10_monitoring`):
+   `configs/drift.yaml`, `outputs/drift/20261120-205411`, notebook `10_monitoring`):
    - o serviço registra cada inspeção em JSONL;
    - janelas de 20 são comparadas com as N imagens do cadastro em três sinais: score (KS
      unilateral), mediana das distâncias (KS unilateral) e embedding (MMD);

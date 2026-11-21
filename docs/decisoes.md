@@ -1412,7 +1412,8 @@ observada, sem a proteção dos vetores iguais, gerador compartilhado, máscara 
 sobrevive tira o grupo da semente; é equivalente nos p-valores, porque só faz janelas de mesmo número
 em grupos diferentes usarem as mesmas permutações sobre dados diferentes.
 
-**Rodada definitiva e notebook (20/11):** depois das correções, a rodada foi refeita a partir do commit
+**Rodada após a primeira revisão e notebook (20/11; os números finais estão na segunda revisão, abaixo):**
+depois das correções, a rodada foi refeita a partir do commit
 `2c49e00`, sem alterações locais (`outputs/drift/20261120-202916`, 1.801 inspeções, nenhuma inválida,
 as mesmas versões). Ela é idêntica à reanálise posterior descrita no item 1 da revisão. Em relação à
 tabela da primeira rodada, só o embedding muda:
@@ -1434,6 +1435,49 @@ uma semente por sorteio, ela substitui a exploratória de 500:
 A leitura do item 3 se mantém: o falso alarme do embedding fica perto de α em média entre cadastros e
 varia muito de um cadastro para outro. Figura dos p-valores por luz:
 `outputs/figures/10_monitoring_lights.png`.
+
+**Segunda revisão externa (Astra):** o Astra reprocessou as 1.801 inspeções da rodada `20261120-202916`,
+reproduziu as 156 janelas, os 22 resumos e as médias das 40 referências, e rodou os 144 testes rápidos e
+os 16 lentos. Pontos aceitos:
+1. **A validação e o monitor do serviço davam alarmes diferentes para as mesmas imagens.** A semente
+   das permutações incluía o nome do fluxo na validação (`drift.py` agrupa também por fluxo), mas não
+   no monitor. Nas 16 janelas de 20 das normais do `vial`, o Astra obteve 3 alarmes na validação e 1
+   no monitor.
+   - **Correção:** a semente usa só a seed, o produto, a versão e o número da janela, nos dois caminhos.
+     Um teste confere que agrupar também por fluxo dá os mesmos p-valores do monitor.
+   - **Efeito:** só o embedding muda, em três janelas de 20 com p perto de α:
+     - normais do `vial`, janela 1: de 0,0070 para 0,0110;
+     - normais do `vial`, janela 5: de 0,0090 para 0,0190;
+     - `vial_shift_2` (5 normais e 15 defeituosos): de 0,0040 para 0,0120.
+
+     O falso alarme do embedding nas normais do `vial` fica em 1 de 16 (6,2%). As janelas de 5 usam o
+     teste exato e não mudam.
+   - **Limitação registrada:** com 1.000 permutações, o alarme dessas janelas depende da semente. Ao
+     longo das três versões, o falso alarme foi 2, 3 e 1 de 16. Mais permutações reduziriam esse ruído,
+     mas mudariam um parâmetro fixado antes da rodada, e por isso não foram usadas. Os 6,2% valem para
+     esta semente; o retrato estável é o dos 40 sorteios, com média perto de α.
+2. **A referência aceitava uma imagem do cadastro sem produto sob a máscara.** Num cadastro montado para
+   isso, ela entrava com score 0 e mediana e embedding NaN: o KS da mediana devolvia NaN, e o MMD um
+   alarme espúrio. Os três cadastros em produção estão íntegros.
+   - **Correção:** o monitor recusa a referência, nomeando a imagem e pedindo o recadastro, antes de
+     qualquer teste. O mesmo caso é `invalid` no serviço.
+3. **O notebook declarava nbformat 4.5 sem os `id` das células.** Agora tem os `id` no padrão do
+   notebook 09.
+
+Testes: 145 rápidos. Injeção de bugs: os 2 mutantes novos são detectados (semente pelo grupo inteiro,
+referência sem produto aceita).
+
+**Rodada definitiva** (`outputs/drift/20261120-205411`, commit `ef860d8`, sem alterações locais; 1.801
+inspeções, nenhuma inválida; `bottle` v2, `screw` v3, `vial` v2). Ela repete exatamente o recálculo
+acima. Em relação à tabela da primeira rodada:
+- nos 5 frascos normais, o embedding alarma sob `shift_1` (exato, 29/3003) e `shift_4` (20/3003);
+- nas normais do `vial`, o embedding alarma em 1 de 16 janelas de 20 e 1 de 64 de 5;
+- nas janelas de 20 do teste público, a da luz do cadastro fica em p de 0,015 a 0,023, sem alarme. As
+  outras seis alarmam nos três sinais, exceto o score sob `shift_3` e o embedding sob `shift_2`
+  (p = 0,012).
+
+Score e mediana são iguais aos da primeira rodada. Os 40 sorteios (notebook 10) são os mesmos da tabela
+acima, e o cadastro registrado do `vial` passa a 6,2%.
 
 **Monografia:** Arquitetura (registro e monitor); Resultados (tabelas acima); Discussão (o score como
 alarme acionável, o embedding como aviso, garantia em média entre cadastros também no monitor, defeito
