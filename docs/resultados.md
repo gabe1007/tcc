@@ -82,6 +82,12 @@ Regra do máximo, em %:
 - **O detector melhora com N.** Com N = 1, o AUROC é 99,8 em `bottle` e 90,2 em `screw`. Com o limiar
   ideal a uma FAR fixa de 5%, os defeitos não detectados em `screw` caem de 32,4% (N = 1) para 16,1%
   (N = 20). Com FAR de 1%, caem de 58,1% para 36,7%.
+  - Esses números não estão na tabela acima, que é da regra do máximo. Saem da tabela de não
+    detectados por N e FAR do notebook 05 (`results.mean_miss_curve`). O AUROC com N = 1 sai do
+    `auroc.csv` da mesma execução; a tabela começa em N = 2 porque N = 1 não tem LOO.
+  - **Limiar ideal:** em cada cadastro, o limiar mais baixo cuja FAR nas normais não sorteadas fica
+    em até 5% (ou 1%), e depois a média sobre os sorteios. Ele usa as normais de avaliação, que a
+    fábrica não tem, então serve só para medir o detector, nunca para operar.
 - **Os não detectados quase não mudam com N na regra do máximo.** A regra gasta cada imagem a mais
   baixando a FAR, não pegando mais defeitos. Comparar N exige uma FAR fixa.
 - **Limite do detector em `screw`:** mesmo com o limiar ideal e N = 20, cerca de 16% dos defeitos passam
