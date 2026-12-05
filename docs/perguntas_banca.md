@@ -3,6 +3,35 @@
 Preparação para a defesa. Cada pergunta tem a frase do texto que a induz, uma resposta curta com
 número e a fonte. **Segura**: resposta pronta e curta. **Arriscada**: fechar no texto ou treinar.
 
+## Fundamentação (Capítulo 2)
+
+**Por que o AnomalyDINO, se há métodos melhores (UniVAD, SubspaceAD)?** (2.2) — segura
+- Superam por pouco (97,8 contra 96,6 de AUROC com uma referência) e, no caso do UniVAD, combinam
+  vários modelos grandes, a cerca de 0,7 s por imagem. As regras de limiar valem para qualquer
+  detector com pontuação; o estudo é sobre o limiar e a operação.
+
+**O SPARC não fez isso?** (2.4) — segura
+- Não: ele corrige as features do AnomalyDINO sob mudança, com poucas imagens do lote novo, e reporta
+  só AUROC e AU-PRO. Não escolhe limiar nem mede falso alarme. É complementar: poderia corrigir as
+  features depois de uma troca de luz, e a calibração deste trabalho escolheria o limiar.
+- Fonte: pesquisa_bibliografica.md (lido em 05/12/2026).
+
+**E o trabalho de Thai e Anh, que também calibra com poucas imagens?** (2.3) — segura
+- Usa corrupções sintéticas e certificação entre categorias; é um preprint. Este trabalho usa mudança
+  real de luz (MVTec AD 2), 500 sorteios, FAR e defeitos não detectados no ponto de operação, e leva
+  a calibração a um sistema.
+
+**Se um dos trabalhos cita 299 imagens, por que você usa dez?** (2.3) — segura
+- "Com dez fotos, o limite teórico é de 9,1% de falso alarme em média entre cadastros, desde que as
+  peças boas futuras se comportem como as do cadastro. As 299 fotos respondem a uma exigência mais
+  forte: sustentar até 1% de falso alarme com 95% de confiança, para o cadastro em uso." (Revisão do
+  Astra, 05/12.)
+
+**Por que não testou a teoria de valores extremos (EVT)?** (2.3) — arriscada, resposta curta
+- "A EVT ajusta uma distribuição à cauda dos scores para extrapolar taxas muito baixas. Com até 20
+  scores, há pouquíssimos pontos na cauda para ajustar. A conformal dá a garantia sem ajustar
+  distribuição nenhuma, por isso foi a escolhida." Não foi testada: não afirmar que funcionaria pior.
+
 ## Metodologia (Seções 3.1 a 3.4)
 
 **Por que o leave-one-out não quebra a garantia de falso alarme?** (3.4, Equação da garantia) — segura
@@ -117,3 +146,41 @@ número e a fonte. **Segura**: resposta pronta e curta. **Arriscada**: fechar no
 - A busca exata do FAISS faz a mesma conta e só mudaria a velocidade. A aproximada mudaria os scores,
   e os limiares calibrados no cadastro deixariam de valer.
 - Fonte: D003, D020.
+
+## Introdução e Conclusão (Capítulos 1 e 5)
+
+**Se o detector já vai tão bem com uma foto, para que pedir dez?** (1.1) — segura
+- A AUROC de 96,6% com uma foto mede a ordenação das imagens, não o ponto de corte. Com uma foto não
+  há como calibrar (sem leave-one-out). Com dez, a garantia é de 9,1% de falso alarme. E o detector
+  também melhora com mais fotos: no `screw`, com FAR de 5%, os defeitos não detectados caem de 32,4%
+  (uma foto) para 16,1% (vinte). A AUROC de 96,6% é a média das 15 categorias; no `screw`, com uma
+  foto, é 90,2.
+- Fonte: resultados.md, seções 1 e 3.
+
+**O que as duas luzes nocivas mudaram no frasco?** (1.4, 4.5) — arriscada, resposta curta
+- "As quatro luzes `shift` quase não mudam o brilho médio; mudam reflexos e sombras no próprio
+  frasco, e por isso a máscara não ajuda. O score das peças boas sobe cerca de 30% sob essas duas
+  luzes, e o dos defeitos, só 4% a 7%." Não foi analisado o que separa `shift_1` e `shift_4` das
+  outras duas: não prometer essa explicação.
+- Fonte: D015, D016.
+
+**Qual é a sua contribuição, se o detector não é seu?** (1.4) — segura
+- A ponte entre o benchmark e a fábrica: o limiar com garantia sem nenhum defeito (e o argumento do
+  LOO), a medida da dispersão entre cadastros, a evidência de que a luz quebra a calibração, e o
+  sistema de cadastro, serviço e monitor.
+
+**"Em produção", mas sem linha real?** (1.2) — segura
+- O texto delimita isso logo na introdução: o sistema foi implementado e medido numa máquina, com as
+  imagens dos benchmarks. O próximo passo seria uma linha real.
+
+**Por que recomendar pelo menos dez fotos?** (5.1) — segura
+- Com dez, a garantia (9,1%) fica abaixo da meta de 10%; com a faixa de revisão, mesmo um cadastro ruim
+  (percentil 95) rejeita direto só 3,4% das peças boas do `screw`, contra 9,3% com cinco fotos.
+- Fonte: resultados.md, seção 6.
+
+**Por que não usou a garantia condicional, se ela resolve a dispersão?** (5.3) — arriscada se aprofundar
+- Com tão poucas fotos, ela exige um limiar bem mais alto. Com 20 fotos e a regra do máximo, a chance
+  de um cadastro passar de 5% de falso alarme é de cerca de 36% (a FAR de um cadastro segue uma
+  Beta(1, N): 0,95^20 ≈ 0,36). Limitar isso por cadastro subiria o limiar e deixaria passar mais
+  defeitos; essa troca precisa ser medida, e por isso ficou como trabalho futuro.
+- Fonte: pesquisa_bibliografica.md (teoria conformal; cálculo próprio).

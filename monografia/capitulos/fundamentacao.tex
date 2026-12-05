@@ -1,16 +1,42 @@
 % ----------------------------------------------------------
 \chapter{Fundamentação teórica e trabalhos relacionados}\label{cap:fundamentacao}
 % ----------------------------------------------------------
-% Fonte: docs/pesquisa_bibliografica.md. Só citar referências [V]; [P] e [NV] precisam ser conferidas antes.
+% Fonte: docs/pesquisa_bibliografica.md. Só referências [V]; preprints identificados como tal.
 
 \section{Detecção de anomalias visuais na indústria}\label{sec:anomalias}
 
-\section{Detecção com poucas imagens e bancos de memória}\label{sec:poucas-imagens}
+Na inspeção visual, defeitos são raros, variados e muitas vezes desconhecidos antes de acontecerem. Por isso, uma abordagem comum aprende só com imagens normais: o modelo atribui a cada imagem nova uma pontuação de anomalia, e um limiar separa as peças aceitas das que disparam alarme. O MVTec AD \cite{bergmann2019mvtec} consolidou essa formulação como conjunto de referência, com imagens normais no treino e defeitos só no teste. A métrica usual é a \gls{AUROC}, que mede se as imagens defeituosas recebem pontuações maiores que as normais, sem escolher limiar.
 
-\section{AnomalyDINO}\label{sec:anomalydino}
+O MVTec AD 2 \cite{heckler2026mvtecad2} torna o problema mais próximo da fábrica. Os cenários são mais difíceis, o teste inclui mudanças de iluminação que não aparecem no treino, e a avaliação oficial exige um limiar escolhido sem imagens defeituosas: a média dos valores de anomalia por pixel das imagens normais de validação mais três desvios-padrão. O limiar passa a fazer parte da avaliação.
+
+\section{Detecção com poucas imagens e o AnomalyDINO}\label{sec:poucas-imagens}
+
+Uma família de métodos usa um modelo pré-treinado sem reajustá-lo para cada produto. O modelo transforma pequenas regiões da imagem (\textit{patches}) em descrições numéricas (\textit{features}), e cada imagem nova recebe uma pontuação conforme o quanto as suas regiões se afastam das regiões das imagens normais. O SPADE \cite{cohen2020spade} usou a distância aos vizinhos mais próximos nessas descrições. O PatchCore \cite{roth2022patchcore} guardou num banco de memória as descrições de cada \textit{patch} das imagens normais, extraídas de uma rede convolucional treinada no ImageNet, e pontuou cada \textit{patch} novo pela distância ao vizinho mais próximo no banco. Com muitas imagens normais, esse princípio funciona bem; com poucas, perde força. No MVTec AD, com uma única imagem de referência, o PatchCore chega a 83,4\% de \gls{AUROC} \cite{damm2025anomalydino}.
+
+O AnomalyDINO \cite{damm2025anomalydino} aplica o mesmo princípio às \textit{features} do DINOv2 \cite{oquab2023dinov2}, um \textit{Vision Transformer} treinado sem rótulos, cujas descrições servem a muitas tarefas sem ajuste. As diferenças em relação ao PatchCore são poucas: não há subamostragem do banco, desnecessária com poucas imagens; a distância é de cosseno; a pontuação da imagem é a média do 1\% de \textit{patches} mais distantes; e há duas opções, a rotação das referências e uma máscara de fundo. Com uma única referência, a \gls{AUROC} média no MVTec AD sobe para 96,6\%.
+
+O próprio artigo aponta três limitações. O método mira defeitos de aparência e falha em anomalias lógicas: no defeito de troca de fios do \texttt{cable}, a \gls{AUROC} fica em 50,2\%, o nível do acaso. A rotação das referências pode esconder defeitos que são rotações. E a máscara falha quando o objeto ocupa a maior parte da imagem. Para este trabalho, porém, o ponto central é outro: o AnomalyDINO reporta só métricas sem limiar e não propõe nenhuma regra de decisão.
+
+Métodos posteriores superam o AnomalyDINO por pouco no MVTec AD, em geral com mais custo. O UniVAD \cite{gu2025univad}, também sem treino, chega a 97,8\% com uma referência, mas combina vários modelos grandes e leva cerca de 0,7~s por imagem. Para um estudo sobre o limiar e a operação, um detector simples, rápido e com código aberto é a base mais adequada. As regras de calibração estudadas se aplicam a qualquer detector que produza uma pontuação; os números, naturalmente, dependem do detector.
 
 \section{Calibração do limiar sem exemplos de defeito}\label{sec:limiar}
 
-\section{Operação de modelos em produção: serviço e monitoramento}\label{sec:mlops}
+Calibrar com poucas imagens tem dois passos. Primeiro, é preciso obter uma pontuação normal para cada foto do cadastro. Como as fotos formam o próprio banco, cada uma é comparada com as demais, deixando-se ela de fora (\textit{leave-one-out}). Depois, uma regra transforma essas pontuações num limiar. As regras que usam só imagens normais formam três famílias. A primeira reúne heurísticas, como o máximo, a média mais $k$ desvios ou um percentil. A segunda usa estatísticas de ordem e a teoria conformal, que garantem a taxa de falso alarme sem supor uma distribuição, desde que as peças normais futuras sejam permutáveis com as de calibração. A terceira ajusta uma distribuição à cauda das pontuações, pela teoria de valores extremos, para extrapolar taxas muito baixas.
+
+\textcite{bates2023conformal} formalizam os p-valores conformais para detectar \textit{outliers} a partir só de exemplos normais. Limiarizar um p-valor em $\alpha$ limita a probabilidade de falso alarme a $\alpha$, em média sobre os conjuntos de calibração. Os autores também constroem garantias condicionais ao conjunto de calibração em uso, que importam quando há poucos exemplos, porque a taxa de um conjunto específico pode se afastar bastante de $\alpha$. Com $N$ pontuações normais, o menor falso alarme garantido entre os limiares escolhidos dentre elas é $1/(N+1)$, o do próprio máximo.
+
+Na prática, o limiar costuma ser escolhido com defeitos à vista. O limiar adaptativo padrão do anomalib, uma biblioteca comum na área, escolhe o valor que maximiza o F1 nas imagens de validação, o que exige imagens defeituosas; sem elas, recorre à maior pontuação normal \cite{anomalib_f1adaptive}. A regra oficial do MVTec AD 2 é a exceção, e mostra o tamanho do problema: com ela, o PatchCore obtém F1 de imagem de 8,0\% e 9,9\% nos dois testes privados, embora fique entre os melhores métodos na AU-PRO \cite{heckler2026mvtecad2}. A AU-PRO avalia, sem limiar, se o método localiza as regiões defeituosas; o F1 de imagem avalia a decisão sobre a peça inteira, depois de aplicado o limiar. Um método pode localizar bem os defeitos e ainda decidir mal quais peças barrar.
+
+Dois preprints recentes tratam da calibração com poucas imagens. \textcite{thai2026howmany} calibram limiares com até oito imagens normais e \textit{features} do DINOv2, por \textit{leave-one-out}, e observam falso alarme acima do nominal sob corrupções sintéticas. \textcite{deng2026falsealarm} usam limites de tolerância, que exigem centenas de imagens normais: 299 para garantir falso alarme de 1\% com 95\% de confiança.
+
+\section{Operação de modelos em produção}\label{sec:mlops}
+
+Um modelo em produção precisa de versões rastreáveis. Registros de modelos, como o do MLflow \cite{mlflow_registry}, numeram as versões, ligam cada uma à execução que a gerou e permitem apontar um apelido, como \texttt{production}, para a versão em uso, sem mudar o código que a consome. No regime de poucas imagens, o banco de memória faz o papel de modelo: as imagens do cadastro, a configuração e o limiar precisam ser versionados juntos.
+
+Depois da implantação, os dados mudam. \textcite{rabanser2019failing} compararam métodos para detectar mudanças sem rótulos; a melhor abordagem combinou testes de duas amostras com representações de dimensão reduzida, obtidas de um modelo pré-treinado. Para uma variável, o teste de Kolmogorov--Smirnov compara duas distribuições; para vetores, a \textit{maximum mean discrepancy} \cite{gretton2012kernel} faz o mesmo, com teste de permutação.
+
+Em detecção de anomalias, a mudança de distribuição é um problema reconhecido \cite{cao2023adshift}. O MVTec AD 2 mede o efeito da iluminação no ranqueamento: entre o teste com a luz do treino e o teste com luzes sorteadas, o PatchCore perde 2,8 pontos de AU-PRO \cite{heckler2026mvtecad2}. O efeito sobre um limiar calibrado com poucas imagens não aparece. O SPARC \cite{han2026sparc}, um preprint, corrige as \textit{features} do AnomalyDINO com poucas imagens normais do lote afetado e melhora a \gls{AUROC} nos conjuntos com mudança, entre eles o MVTec AD 2, mas não trata do limiar nem reporta falso alarme num ponto de operação.
 
 \section{Lacuna}\label{sec:lacuna}
+
+Cada ingrediente da pergunta de pesquisa existe na literatura: um detector forte com poucas imagens, a teoria que garante o falso alarme só com imagens normais e um conjunto de referência com mudança real de iluminação. Na pesquisa bibliográfica feita para este trabalho, não foi encontrado um estudo que os reúna: que calibre o limiar do AnomalyDINO com até 20 imagens normais, compare regras de limiar pela taxa de falso alarme e de defeitos não detectados no ponto de operação, ao longo de muitos sorteios do cadastro, e meça o que acontece com esse limiar sob mudança de iluminação. Os trabalhos mais próximos são preprints de 2026: um calibra com poucas imagens sob corrupções sintéticas \cite{thai2026howmany}, e outro trata a mudança de iluminação sem tratar do limiar \cite{han2026sparc}. Este trabalho ocupa esse espaço e acrescenta o sistema que leva a calibração à operação.

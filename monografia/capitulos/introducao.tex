@@ -3,19 +3,47 @@
 % ----------------------------------------------------------
 
 \section{Contexto e motivação}\label{sec:contexto}
-% Fonte: slides da pré-banca; pesquisa_bibliografica.md (lacuna).
-% Revisão do Astra (05/12): abrir com a decisão da fábrica ("recebi dez fotos de peças boas de um
-% produto novo; quando mando uma peça para revisão e que erro posso esperar?") e delimitar cedo o
-% "em produção" do título: serviço implementado e medido em ambiente controlado, não numa linha real.
+% Abertura pela decisão da fábrica (revisão do Astra, 05/12).
+
+Uma fábrica vai começar a produzir uma peça nova e quer inspecioná-la por câmera. O operador tem dez fotos de peças boas e ainda não dispõe de imagens de defeitos. A pergunta prática é: com essas dez fotos, a partir de que ponto uma peça deve ser mandada para revisão, e que erros se pode esperar dessa escolha?
+
+O detector dá o primeiro passo. Ele compara a imagem de cada peça com as referências de peças boas e atribui uma pontuação, que mede quanto a peça se afasta delas. Para decidir quando a peça exige revisão, ainda é preciso escolher um limiar. Métodos recentes de detecção de anomalias fazem a comparação com pouquíssimas imagens. O AnomalyDINO \cite{damm2025anomalydino}, por exemplo, guarda as descrições das fotos normais num banco de memória e compara cada foto nova com esse banco, sem reajustar os pesos do modelo. No MVTec AD \cite{bergmann2019mvtec}, um conjunto de referência da área, ele separa peças boas de defeituosas com \glsxtrfull{AUROC} média de 96,6\% usando uma única foto de referência.
+
+A \gls{AUROC}, porém, mede quão bem o modelo ordena as imagens, não onde cortar. Na linha, alguém precisa escolher um limiar: abaixo dele a peça passa, acima dele gera um alarme. Esse limiar define os dois erros que importam para a fábrica, o falso alarme e o defeito não detectado, e precisa ser escolhido sem nenhum exemplo de defeito. Os próprios autores do MVTec AD 2 reconhecem o problema e adotam como regra oficial um limiar calculado só com imagens normais \cite{heckler2026mvtecad2}. Depois do cadastro, a linha também pode mudar, por exemplo com uma troca de iluminação, e o limiar escolhido no primeiro dia pode deixar de valer.
 
 \section{Problema e pergunta de pesquisa}\label{sec:pergunta}
+
+Este trabalho estuda o que acontece depois do detector: a calibração do limiar, o cadastro de produtos novos, o serviço de inferência e o monitoramento. A pergunta de pesquisa é: \textit{com $N$ imagens normais de um produto novo ($N$ = 1, 2, 5, 10, 20), como calibrar automaticamente o limiar entre peça boa e defeituosa sem nenhum exemplo de defeito, e qual o desempenho resultante, em taxa de falso alarme e de defeitos não detectados, em condições normais e sob mudança de iluminação?}
+
+O ``em produção'' do título tem um alcance definido. O cadastro, o serviço e o monitor foram implementados e medidos numa única máquina, com as imagens dos conjuntos de referência. Nenhuma parte do sistema foi testada numa linha de produção real.
 
 \section{Objetivos}\label{sec:objetivos}
 
 \subsection{Objetivo geral}
 
+Determinar como calibrar, só com imagens normais, o limiar de um detector de anomalias com poucas imagens, medir os erros resultantes em condições normais e sob mudança de iluminação, e levar essa calibração a um sistema de cadastro, inferência e monitoramento.
+
 \subsection{Objetivos específicos}
+
+\begin{alineas}
+	\item reproduzir o AnomalyDINO no MVTec AD, como base confiável para os experimentos;
+	\item avaliar o detector com diferentes números de fotos e comparar três regras de limiar, calculadas só com imagens normais, nos tamanhos de cadastro em que cada uma se aplica, medindo a taxa de falso alarme e a de defeitos não detectados;
+	\item medir o efeito de uma mudança de iluminação posterior ao cadastro, com o MVTec AD 2;
+	\item implementar o cadastro de produto, com validação das fotos, faixa de revisão humana e registro versionado;
+	\item implementar um serviço de inferência e medir a sua latência e vazão;
+	\item implementar um monitor sem rótulos e verificar se ele detecta a mudança de iluminação.
+\end{alineas}
 
 \section{Contribuições}\label{sec:contribuicoes}
 
+O detector não é novo. As contribuições estão na ponte entre o resultado do conjunto de referência e o uso na fábrica:
+\begin{alineas}
+	\item o argumento de que o limiar calculado por \textit{leave-one-out} mantém a garantia de falso alarme da teoria conformal, e a sua verificação em três categorias;
+	\item a medida da dispersão entre cadastros, que mostra que, com poucas imagens, o risco prático está num cadastro desfavorável, e não na média;
+	\item a evidência de que duas de seis mudanças de iluminação elevaram os falsos alarmes, e de que acrescentar fotos tiradas sob a luz original não corrigiu o problema;
+	\item um sistema que leva a calibração à operação, com faixa de revisão humana, registro versionado e um monitor que usa o próprio cadastro como referência.
+\end{alineas}
+
 \section{Organização do trabalho}\label{sec:organizacao}
+
+O \autoref{cap:fundamentacao} apresenta a detecção de anomalias com poucas imagens, a calibração de limiar e o monitoramento de modelos. O \autoref{cap:metodologia} descreve os dados, o protocolo e o sistema. O \autoref{cap:resultados} apresenta e discute os resultados, e o \autoref{cap:conclusao} responde à pergunta de pesquisa e aponta limitações e trabalhos futuros.

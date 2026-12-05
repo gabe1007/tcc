@@ -1,9 +1,29 @@
 % ----------------------------------------------------------
 \chapter{Conclusão}\label{cap:conclusao}
 % ----------------------------------------------------------
+% Fonte: resultados.md, seções 9 e 10.
 
 \section{Resposta à pergunta de pesquisa}
 
+\textbf{Como calibrar.} Com $N$ imagens normais, o máximo dos scores calculados por \textit{leave-one-out} entrega o falso alarme prometido pela teoria, no máximo $1/(N+1)$ em média, sem nenhum exemplo de defeito. A garantia se confirmou nas três categorias: com dez fotos, a \gls{FAR} média ficou entre 7,2\% e 7,6\%, abaixo dos 9,1\% garantidos. Com uma única foto não há como calibrar, e o cadastro exige pelo menos duas.
+
+\textbf{Com que desempenho, em condições normais.} Depende mais do produto do que da regra. A garrafa perde menos de 1\% dos defeitos com qualquer $N$. O parafuso, com dez fotos e a regra do máximo, alarma 7,6\% das peças boas e deixa passar 24,2\% dos defeitos. Com a faixa de revisão, só 0,9\% das peças boas são rejeitadas direto, e 6,7\% vão para um humano; os defeitos com OK automático continuam os mesmos. O frasco do MVTec AD 2 perde cerca de 48\% dos defeitos já na luz do cadastro, um limite do detector nesse cenário.
+
+\textbf{O problema prático é a instabilidade entre cadastros.} A garantia vale em média, mas, com cinco fotos, um em cada dez cadastros passa de 27\% de falso alarme. Daí as recomendações: cadastrar pelo menos dez fotos, mostrar ao operador a garantia junto com a sua condição, usar a faixa de revisão e acompanhar a taxa de alarmes e de revisão de cada produto.
+
+\textbf{Sob duas das seis luzes novas, a calibração do cadastro deixou de valer.} Essas luzes levaram a \gls{FAR} a 22\%--31\%, e mais fotos da luz original não corrigiram. A máscara de fundo protegeu só contra mudanças de exposição. O monitor, comparando os scores da linha com os do cadastro, sem rótulos, apontou exatamente as duas luzes nocivas numa linha simulada de peças boas, com uma janela por luz. A resposta operacional é investigar a causa e recadastrar o produto com fotos da luz nova.
+
 \section{Limitações}
 
+\begin{alineas}
+	\item três categorias, todas objetos; texturas não foram avaliadas;
+	\item no experimento de iluminação, um só cenário do MVTec AD 2 e cinco frascos normais por luz;
+	\item o limiar alto da faixa de revisão é uma heurística, e o acerto do inspetor humano não foi medido;
+	\item a rotação e a máscara são declaradas pelo operador, não detectadas pelo cadastro;
+	\item o serviço foi medido numa só máquina, num único processo;
+	\item o monitor foi validado numa só categoria com mudança de luz, com conjuntos de teste muito mais defeituosos que uma linha real, e o ciclo completo, do alarme ao recadastro, não foi testado.
+\end{alineas}
+
 \section{Trabalhos futuros}
+
+O primeiro passo é ampliar a validação: outros cenários do MVTec AD 2, com mais peças normais por luz, e texturas. O segundo é atacar a dispersão entre cadastros, o principal problema encontrado. A teoria conformal oferece garantias condicionais ao conjunto de calibração \cite{bates2023conformal}, que limitam, com alta probabilidade, o falso alarme do cadastro em uso, e não só a média entre cadastros. O terceiro é fechar o ciclo de operação: usar as decisões da revisão humana como rótulos para recalibrar o limiar e testar, do alarme do monitor ao recadastro, como a linha reage a uma mudança real. Por fim, escalar o serviço exigiria \textit{container}, fila de requisições, um processo por \gls{GPU}, inferência em lote e o registro de modelos como serviço, com o ganho de capacidade medido em cada passo.

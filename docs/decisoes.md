@@ -1626,3 +1626,85 @@ Gabriel: escopo em objetos, sem citar prazo; o mesmo vale para a escolha do `via
 - No mapa de perguntas, a resposta "Cinco frascos bastam?" deixou de abrir com "sim".
 
 Ordem seguinte, sugerida pelo Astra: Introdução e Conclusão antes da Fundamentação.
+
+## D027 — Introdução e Conclusão (05/12/2026)
+
+**Decisões de redação:**
+- **A Introdução abre pela decisão da fábrica** (revisão do Astra): dez fotos de peças boas, nenhuma
+  de defeito, e a pergunta de onde cortar. A AUROC aparece como o que o benchmark mede, e o limiar,
+  como o que a fábrica precisa.
+- **O "em produção" é delimitado na Seção 1.2:** o sistema foi implementado e medido numa máquina,
+  com imagens dos benchmarks, sem linha real.
+- **A pergunta de pesquisa vai em itálico no parágrafo,** não no ambiente `citacao`, que a ABNT
+  reserva a citações de outros autores.
+- **Contribuições sem alegação de ineditismo.** A lacuna, com as referências, fica para a
+  Fundamentação, que ainda depende de conferir referências.
+- **Conclusão em quatro respostas curtas**, as mesmas do `resultados.md` (seção 9), mais limitações e
+  trabalhos futuros. A garantia condicional (Bates et al., 2023) entra como o trabalho futuro que ataca
+  a dispersão entre cadastros.
+- **Duas frases ajustadas antes de entrar:** o monitor viu "uma janela por luz", e a garantia
+  condicional vale "com alta probabilidade".
+
+**Tamanho:** Introdução com 3 páginas e Conclusão com 2. A parte textual escrita soma 17 páginas;
+falta a Fundamentação (meta de cerca de 6).
+
+**Monografia:** Capítulos 1 e 5.
+
+**Revisão externa da Introdução (Astra, 05/12/2026).** Aceitos: o detector "dá o primeiro passo"
+(a pontuação) e o limiar responde à decisão, em vez de "a detecção responde à primeira metade da
+pergunta", que estava errado; "sem reajustar os pesos" e "gera um alarme"; o objetivo sobre N
+deixou de prometer as três regras de 1 a 20; a contribuição de iluminação se limita a "duas de seis
+luzes"; "ainda não dispõe de imagens de defeitos" na abertura. Recusado: tirar os valores de N da
+pergunta de pesquisa, que é a pergunta aprovada e entregue ao curso. A pergunta "o que as duas luzes
+mudaram no frasco?" entrou no mapa como arriscada: a resposta (reflexos e sombras, D015) não explica o
+que separa `shift_1` e `shift_4` das outras duas luzes `shift`.
+
+## D028 — Fundamentação teórica (05/12/2026)
+
+**Decisões de redação:**
+- **Três páginas, cinco seções.** "Poucas imagens" e "AnomalyDINO" viraram uma seção só.
+- **Só referências [V].** PatchCore conferido pelo Crossref (CVPR 2022, p. 14298–14308,
+  doi:10.1109/CVPR52688.2022.01392) e SPADE pelo arXiv (2005.02357); os preprints são identificados
+  no texto.
+- **O SPARC (arXiv:2608.18585), pendente desde a pesquisa bibliográfica, foi lido antes de escrever a
+  lacuna:** corrige as features, não o limiar, e só reporta métricas sem limiar. Não ocupa a lacuna e
+  entra como trabalho relacionado do lado da iluminação.
+- **A lacuna é escrita como "não encontrado na pesquisa feita",** nunca como "não existe", e nomeia
+  os dois preprints mais próximos.
+- **Frases cortadas ou ajustadas antes de entrar:** "a primeira vez que um benchmark trata o limiar"
+  (não verificado); "as conclusões não dependem do detector" (não testado; virou "as regras se
+  aplicam a qualquer detector, os números dependem dele"); o achado do Failing Loudly, que estava
+  simplificado; o efeito da iluminação no MVTec AD 2, agora com o número (PatchCore, −2,8 pontos de
+  AU-PRO).
+- **Ficaram de fora:** os métodos com CLIP, o FoundAD, o ataque adversarial e a literatura de MLOps
+  (Sculley, ML Test Score), que alongariam o capítulo sem sustentar a pergunta.
+
+**Pendência de formatação:** as entradas sem local e editora saem com "[S.l.: s.n.]", e as de
+software ficam sem ano. Fica para a revisão final de formato.
+
+**Tamanho:** a parte textual fica com cerca de 20 páginas (12 a 31), abaixo da meta de 30 a 35.
+
+**Monografia:** Capítulo 2.
+
+**Revisão externa da Fundamentação (Astra, 05/12/2026).** Todos os pontos aceitos:
+- **"Quatro famílias" punha o leave-one-out ao lado do máximo,** como alternativa, quando o método usa
+  os dois juntos. Corrigido: calibrar tem dois passos (pontuações por leave-one-out, depois uma regra),
+  e as regras formam três famílias. O erro vinha da organização da pesquisa bibliográfica.
+- **F1 de 8,0 e 9,9** ganhou a escala (%) e a diferença entre AU-PRO (localização, sem limiar) e F1 de
+  imagem (decisão sobre a peça, depois do limiar). O número da tabela do artigo não é citado, porque
+  preprint e versão publicada numeram as tabelas de forma diferente (D019).
+- **Linguagem da Seção 2.2:** patches e features definidos na primeira ocorrência; "dispensa o treino"
+  virou "usa um modelo pré-treinado sem reajustá-lo para cada produto"; "score" virou "pontuação".
+- A pergunta "299 imagens contra dez" entrou no mapa.
+
+## D029 — Resumo e abstract (05/12/2026)
+
+**Decisões:** um parágrafo cada, na ordem da NBR 6028 (contexto, objetivo, método, resultados,
+conclusão), voz ativa, terceira pessoa, sem citações; cerca de 290 palavras no resumo e 270 no
+abstract. Os números são os mesmos do texto e do `resultados.md`: reprodução a 0,1 ponto; FAR média
+abaixo de 1/(N+1); um em dez cadastros acima de 27% com cinco imagens; 7,6%, 24,2% e 0,9% no `screw`
+com dez imagens; 22% a 31% sob duas luzes; cerca de oito imagens por segundo. O monitor vem com a
+ressalva "numa linha simulada de peças boas". Palavras-chave mantidas; no abstract, "few-shot"
+virou "few-shot learning".
+
+**Monografia:** elementos pré-textuais.
