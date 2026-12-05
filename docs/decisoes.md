@@ -1482,3 +1482,39 @@ acima, e o cadastro registrado do `vial` passa a 6,2%.
 **Monografia:** Arquitetura (registro e monitor); Resultados (tabelas acima); Discussão (o score como
 alarme acionável, o embedding como aviso, garantia em média entre cadastros também no monitor, defeito
 contra luz sem rótulos); Limitações.
+
+## D023 — Ambiente da monografia: template do curso e TinyTeX (05/12/2026)
+
+**Problema:** a escrita começa e o Mac não tem LaTeX. O template do curso
+(`template_mba_usfcar_abnt/`) foi adaptado de um modelo da UFSC: o `main.pdf` que vem com ele é de
+2022 e ainda mostra a capa da UFSC, e o template não compila com o TeX Live atual. O Gabriel não vai
+usar LaTeX depois do TCC.
+
+**Opções:** MacTeX (cerca de 5 GB, instalado no sistema, pede administrador); TinyTeX (uma pasta no
+usuário); Docker com TeX Live (isolado, mas imagem de 4 GB e compilação lenta); Tectonic (um binário,
+mas costuma descasar as versões de biber e biblatex, que o template usa); Overleaf (texto fora do Git
+e sem compilação local).
+
+**Decisão, com o Gabriel em 05/12:** TinyTeX 2026.12.04 em `~/Library/TinyTeX`, extraído do pacote
+de release (não pelo script de instalação, que no macOS pode criar links em `/usr/local/bin`) e fora
+do PATH: o `monografia/Makefile` aponta para ele. Os pacotes do template foram instalados com o
+`tlmgr` sob demanda (cerca de 410 MB no total). Para remover depois da entrega: apagar a pasta.
+
+**Atritos resolvidos:**
+- O `biber` universal tenta extrair a fatia arm64 com o `lipo` e falha neste macOS. A fatia arm64 foi
+  extraída à mão (`lipo -thin arm64`) e substitui o binário; o original ficou como `biber.universal`.
+  Um `tlmgr update biber` desfaz a troca.
+- O memoir 3.8.5 removeu `\settocpreprocessor`, que o `main.tex` do template chama nos apêndices. A
+  chamada ficou protegida por `\ifdefined`; sem ela o abnTeX2 já usa o sumário tradicional.
+- O make do macOS (3.81) não procura executáveis no PATH exportado; o Makefile chama o `latexmk` pelo
+  caminho completo.
+
+**Organização:** o template original fica intacto e fora do Git, como referência. A monografia está em
+`monografia/`, versionada: capítulos em `capitulos/`, `.bib` extraído do bloco verificado de
+`docs/pesquisa_bibliografica.md`, arquivos de compilação em `build/` e `figuras/` fora do Git, porque
+pode conter imagens do MVTec (licença). Compilar com `make` em `monografia/`.
+
+**Pendências:** confirmar com a orientadora do MBA se ela figura como orientadora; banca e data da
+defesa; a ficha catalográfica do template é a da UFSC e precisa ser conferida com o curso.
+
+**Monografia:** não entra (infraestrutura da escrita).

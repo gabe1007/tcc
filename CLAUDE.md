@@ -26,8 +26,8 @@ no serving e no monitoramento. Não inventar um detector novo.
 | 31/10/2026 | Estágio 3 | Experimentos com N imagens normais + calibração do limiar; primeiros resultados |
 | 14/11/2026 | Estágio 4 | Pipeline de cadastro de produto funcionando; resultados consolidados; início da escrita |
 | 28/11/2026 | Estágio 5 | Serviço de inferência, testes de carga, monitoramento com simulação de drift; texto preliminar |
-| 12 ou 19/12/2026 | Pré-banca | Trabalho completo |
-| 16 ou 23/01/2027 | Defesa | Versão final |
+| 12 ou 19/12/2026 | Pré-banca | Só apresentação de slides sobre o tema; não exige monografia |
+| 16 ou 23/01/2027 | Defesa | Monografia (enviada antes aos avaliadores para leitura) + apresentação de slides |
 
 O Estágio 5 é o mais apertado: manter serving e monitoramento enxutos.
 
@@ -78,8 +78,17 @@ Em partes, cada uma com testes e registro no `docs/decisoes.md`:
      mediana sem falso alarme nas normais;
    - o embedding tem falso alarme que depende do cadastro;
    - com muitos defeitos, nenhum sinal separa defeito de luz.
-4. **Escrita** depois do sistema pronto, a tempo do texto preliminar. Fontes: `docs/resultados.md` e
+4. **Escrita** (começou em 05/12/2026, slides da pré-banca prontos). Fontes: `docs/resultados.md` e
    `docs/decisoes.md`.
+   - Monografia em `monografia/` (template do curso, D023). Compilar com `make` nessa pasta; o
+     TinyTeX fica em `~/Library/TinyTeX`, fora do PATH, e o Gabriel o apaga depois da entrega.
+   - Capítulos: Introdução, Fundamentação, Metodologia, Resultados e discussão, Conclusão.
+   - O template original fica em `template_mba_usfcar_abnt/`, fora do Git.
+   - `monografia/figuras/` fica fora do Git (pode conter imagens do MVTec).
+   - Pendentes: orientadora (a do MBA, a confirmar), banca, data da defesa e ficha catalográfica (a do
+     template é da UFSC).
+   - Faltam no `.bib` referências centrais (MVTec AD 2019, PatchCore, SPADE, DINOv2): entram com
+     conferência na Fundamentação.
 
 ## Estágio 4 (concluído em 20/11/2026)
 

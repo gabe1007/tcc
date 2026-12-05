@@ -22,3 +22,9 @@ __pycache__/
 .sf/
 .vscode/
 .idea/
+
+# Monograph: pristine course template, LaTeX build files, figures (may show dataset images)
+template_mba_usfcar_abnt/
+monografia/build/
+monografia/**/*.blg
+monografia/figuras/
