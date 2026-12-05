@@ -1708,3 +1708,26 @@ ressalva "numa linha simulada de peças boas". Palavras-chave mantidas; no abstr
 virou "few-shot learning".
 
 **Monografia:** elementos pré-textuais.
+
+## D030 — Referências no padrão da NBR 6023 (05/12/2026)
+
+**Problema:** as entradas saíam com "[S.l.: s.n.]", sem evento nem editora, e a documentação de
+software, sem "Disponível em" nem data de acesso.
+
+**Decisão:** completar os dados nas entradas, sem esconder as marcas da norma (o estilo `abnt` tem as
+opções `nosl`/`nosn`, que a NBR 6023 não autoriza quando o dado falta).
+- **Congressos:** evento, ano, cidade do evento, editora, páginas e DOI, todos do Crossref (CVPR 2019,
+  CVPR 2022, ICCV 2023, WACV 2025, CVPR 2025). O local de publicação continua "[S.l.]": o Crossref dá a
+  cidade do evento, não a da editora. NeurIPS 2019 pelo BibTeX oficial da página do artigo
+  (organizadores, Curran Associates, v. 32).
+- **Preprints e documentação:** `@online`, com o endereço e acesso em 05/12/2026; os cinco preprints
+  foram conferidos no arXiv e as duas páginas de documentação responderam nesse dia.
+- **Revistas:** páginas de Bates et al. (149–178) e número do artigo do MVTec AD 2 (art. 175), do
+  Crossref; o campo `eid` passou a sair como "art." (preâmbulo do `main.tex`).
+
+**Achados:** o AnomalyDINO tem DOI do IEEE (10.1109/WACV61041.2025.00136, p. 1319–1329), que a pesquisa
+não tinha; o ADShift tem páginas diferentes no IEEE (6488–6500) e na CVF (6511–6523, as do `.bib`
+antigo). Como a referência cita o DOI do IEEE, ficaram as páginas do IEEE. Os prenomes dos autores do
+ADShift, antes só iniciais, foram conferidos no Crossref.
+
+**Monografia:** lista de referências.
