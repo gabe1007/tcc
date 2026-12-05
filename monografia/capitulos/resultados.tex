@@ -1,18 +1,175 @@
 % ----------------------------------------------------------
 \chapter{Resultados e discussão}\label{cap:resultados}
 % ----------------------------------------------------------
-% Fonte: docs/resultados.md (cada número tem a sua origem lá).
+% Fonte: docs/resultados.md (cada número tem a sua origem lá) e as entradas citadas do decisoes.md.
 
+O capítulo segue a pergunta de pesquisa: primeiro, o detector reproduzido; depois, quanto erra o limiar calibrado só com $N$ imagens normais, em condições normais e sob outra luz; por fim, o sistema que leva esse limiar à linha. Salvo indicação, os números são médias sobre os 500 sorteios do cadastro.
+
+% ----------------------------------------------------------
 \section{Reprodução do AnomalyDINO}\label{sec:res-reproducao}
+% D006
 
-\section{Calibração do limiar por número de imagens}\label{sec:res-calibracao}
+Com o protocolo do artigo, a \gls{AUROC} média nas 15 categorias do MVTec AD ficou a até 0,1 ponto da publicada, em todos os $N$ (\autoref{tab:reproducao}). Por categoria, 13 das 15 ficaram a até 0,2 ponto em todos os $N$. As exceções foram \texttt{pill} e \texttt{screw}, um pouco abaixo; no \texttt{screw}, de 0,5 a 0,9 ponto, na maior parte dos casos dentro de um desvio-padrão do artigo.
 
+\begin{table}[htb]
+	\ABNTEXfontereduzida
+	\caption{\label{tab:reproducao}AUROC de imagem (\%), média das 15 categorias do MVTec AD.}
+	\centering
+	\begin{tabular}{@{}lrrrrr@{}}
+		\toprule
+		 & $N = 1$ & $N = 2$ & $N = 4$ & $N = 8$ & $N = 16$ \\ \midrule
+		Este trabalho & 96,6 & 96,8 & 97,6 & 98,1 & 98,3 \\
+		\textcite{damm2025anomalydino} & 96,6 & 96,9 & 97,7 & 98,2 & 98,4 \\ \bottomrule
+	\end{tabular}
+	\fonte{Elaborada pelo autor.}
+\end{table}
+
+% ----------------------------------------------------------
+\section{A garantia vale em média, não para cada cadastro}\label{sec:res-calibracao}
+% resultados.md seção 2; D011
+
+Na regra do máximo, a \gls{FAR} média ficou abaixo da garantia $1/(N+1)$ em todos os $N$, nas três categorias (\autoref{tab:garantia}). Calibrar o limiar sem nenhum defeito entregou o falso alarme prometido. A única exceção apareceu nas 41 imagens normais da validação do \texttt{vial}, medidas à parte: 9,6\% contra 9,1\% com $N = 10$, e 6,4\% contra 4,8\% com $N = 20$.
+
+\begin{table}[htb]
+	\ABNTEXfontereduzida
+	\caption{\label{tab:garantia}FAR da regra do máximo (\%): média e percentil 90 entre os 500 sorteios.}
+	\centering
+	\begin{tabular}{@{}rrrrrrrr@{}}
+		\toprule
+		 & & \multicolumn{2}{c}{\texttt{bottle}} & \multicolumn{2}{c}{\texttt{screw}} & \multicolumn{2}{c}{\texttt{vial}} \\
+		\cmidrule(lr){3-4} \cmidrule(lr){5-6} \cmidrule(l){7-8}
+		$N$ & Garantia & Média & p90 & Média & p90 & Média & p90 \\ \midrule
+		2  & 33,3 & 18,0 & 39,7 & 15,0 & 41,5 & 21,4 & 59,1 \\
+		5  & 16,7 & 13,2 & 31,3 & 11,4 & 27,3 & 13,1 & 36,5 \\
+		10 &  9,1 &  7,2 & 20,5 &  7,6 & 20,3 &  7,3 & 20,2 \\
+		20 &  4,8 &  3,6 & 10,5 &  4,4 & 10,9 &  4,2 & 10,1 \\ \bottomrule
+	\end{tabular}
+	\fonte{Elaborada pelo autor.}
+\end{table}
+
+A média, porém, esconde a dispersão. Com $N = 5$, um em cada dez cadastros passa de 27\% a 37\% de falso alarme, conforme a categoria. Só com $N = 20$ o percentil 90 cai para cerca de 10\%. Para a fábrica, o risco não está na média, e sim em cadastrar o produto com um conjunto de fotos desfavorável.
+
+As outras regras confirmam o quadro. A média mais três desvios deu menos alarmes (de 2\% a 11\%), mas sem garantia, e no \texttt{screw} deixou passar de 33\% a 52\% dos defeitos. A conformal com $\alpha = 0{,}1$ só existe a partir de $N = 9$; com $N = 20$, deu \gls{FAR} de 8,4\% no \texttt{bottle} e 8,6\% no \texttt{screw}, abaixo dos 9,5\% garantidos.
+
+% ----------------------------------------------------------
+\section{Com a regra do máximo, mais fotos reduzem principalmente os falsos alarmes}\label{sec:res-n}
+% resultados.md seções 3 e 4; D011, D013, D014
+
+Com a regra do máximo, a taxa de defeitos não detectados quase não muda com $N$ (\autoref{tab:nd}): no \texttt{screw}, fica entre 22\% e 29\%; no \texttt{vial}, perto de 48\%. O detector, porém, melhora: a \gls{AUROC} do \texttt{screw} sobe de 91,8 para 95,0. A regra gasta cada imagem a mais baixando o falso alarme, que acompanha $1/(N+1)$, e não pegando mais defeitos.
+
+\begin{table}[htb]
+	\ABNTEXfontereduzida
+	\caption{\label{tab:nd}Defeitos não detectados pela regra do máximo e AUROC (\%).}
+	\centering
+	\begin{tabular}{@{}rrrrrrr@{}}
+		\toprule
+		 & \multicolumn{3}{c}{Defeitos não detectados} & \multicolumn{3}{c}{AUROC} \\
+		\cmidrule(lr){2-4} \cmidrule(l){5-7}
+		$N$ & \texttt{bottle} & \texttt{screw} & \texttt{vial} & \texttt{bottle} & \texttt{screw} & \texttt{vial} \\ \midrule
+		2  & 0,9 & 28,7 & 50,1 &  99,9 & 91,8 & 83,9 \\
+		5  & 0,6 & 22,4 & 47,4 &  99,9 & 93,3 & 90,2 \\
+		10 & 0,9 & 24,2 & 47,8 & 100,0 & 94,2 & 92,1 \\
+		20 & 0,5 & 26,8 & 47,8 & 100,0 & 95,0 & 92,9 \\ \bottomrule
+	\end{tabular}
+	\fonte{Elaborada pelo autor.}
+\end{table}
+
+Numa \gls{FAR} fixa, o efeito de $N$ aparece (\autoref{fig:curva}). Com \gls{FAR} de 5\%, os defeitos não detectados do \texttt{screw} caem de 32,4\% ($N = 1$) para 16,1\% ($N = 20$). Na mesma \gls{FAR}, perto de 8\%, um cadastro de 20 fotos com a regra conformal deixa passar 14,7\% dos defeitos, contra 24,2\% de um cadastro de 10 fotos com a regra do máximo. A comparação é entre duas opções de cadastro: muda a regra e muda $N$, e não permite atribuir o ganho inteiro a uma das duas.
+
+\begin{figure}[htb]
+	\caption{\label{fig:curva}Defeitos não detectados contra FAR, com o limiar ajustado em cada sorteio. Média dos 500 sorteios para cada $N$; os pontos marcam a regra do máximo, com o valor de $N$.}
+	\centering
+	\includegraphics[width=\textwidth]{figuras/05_far_miss_curve.png}
+	\fonte{Elaborada pelo autor.}
+\end{figure}
+
+O \texttt{bottle} é quase trivial: com qualquer $N$, perde menos de 1\% dos defeitos, e o único custo da calibração é o falso alarme. O \texttt{screw} concentra a dificuldade. Mesmo com $N = 20$ e o limiar ajustado para \gls{FAR} de 5\%, 16\% dos defeitos passam, a maior parte deles do tipo \texttt{manipulated\_front}, a ponta deformada, com 52\% não detectados.
+
+A rotação das referências é indispensável no \texttt{screw}. Sem ela, a \gls{AUROC} cai de 95,0 para 90,0 com $N = 20$, e de 90,2 para 63,5 com $N = 1$: uma imagem com rotação vale cerca de vinte sem rotação. Duas explicações para a dificuldade da ponta deformada foram testadas e descartadas. A rotação não a esconde: sem rotação, a \gls{AUROC} desse defeito também cai, de 87,0 para 80,5 com $N = 20$. A máscara de fundo também não a corta: pelo menos 95,5\% da área de cada defeito fica no primeiro plano.
+
+% ----------------------------------------------------------
 \section{Faixa de revisão humana}\label{sec:res-revisao}
+% resultados.md seção 6; D018
 
+Na linha, a pergunta seguinte é o que fazer com os alarmes. O cadastro (\autoref{sec:cadastro}) usa dois limiares. Abaixo do máximo dos scores \gls{LOO}, a peça recebe OK automático; acima do máximo somado à amplitude desses scores, é rejeitada direto; entre os dois, vai para revisão humana, com o mapa de calor. O limiar alto é uma heurística, fixada antes de qualquer medição.
+
+\begin{table}[htb]
+	\ABNTEXfontereduzida
+	\caption{\label{tab:revisao}Destino das peças com dois limiares, $N = 10$ (\%).}
+	\centering
+	\begin{tabular}{@{}lrrr@{}}
+		\toprule
+		 & OK automático & Revisão & Rejeição direta \\ \midrule
+		\texttt{screw}, normais & 92,4 & 6,7 & 0,9 \\
+		\texttt{screw}, defeituosas & 24,2 & 39,2 & 36,7 \\
+		\texttt{bottle}, normais & 92,8 & 4,8 & 2,5 \\
+		\texttt{bottle}, defeituosas & 0,9 & 10,6 & 88,4 \\ \bottomrule
+	\end{tabular}
+	\fonte{Elaborada pelo autor.}
+\end{table}
+
+No \texttt{screw} com $N = 10$, a regra do máximo sozinha alarmaria 7,6\% das peças boas. Com a faixa, 6,7\% vão para revisão e só 0,9\% são rejeitadas direto (\autoref{tab:revisao}). Do outro lado, 24,2\% dos defeitos recebem OK automático, e a faixa não muda isso, porque atua só acima do limiar baixo. Ela decide quais alarmes vão para um humano, não quais defeitos são vistos. A taxa final de defeitos liberados depende também do acerto do inspetor, que este trabalho não mediu.
+
+Com $N$ maior, a faixa se alarga: no \texttt{screw}, a rejeição direta de defeitos cai de 55,9\% ($N = 2$) para 30,6\% ($N = 20$), e a revisão sobe de 15,4\% para 42,7\%. Em troca, os cadastros ruins rejeitam menos peças boas. No percentil 95 dos sorteios, a rejeição direta de peças boas do \texttt{screw} é de 50,0\% com $N = 2$, 9,3\% com $N = 5$, 3,4\% com $N = 10$ e 1,2\% com $N = 20$.
+
+% ----------------------------------------------------------
 \section{Mudança de iluminação}\label{sec:res-iluminacao}
+% resultados.md seção 5; D016, D017, D018
 
+Na luz do cadastro, o \texttt{vial} repete o que se viu no MVTec AD: nas imagens normais de avaliação, a \gls{FAR} fica abaixo da garantia (4,2\% contra 4,8\% com $N = 20$). O detector é mais fraco nesse cenário: \gls{AUROC} de 83,9 a 92,9, e cerca de 48\% dos defeitos passam já na própria luz do treino.
+
+Considerando apenas os cinco frascos normais do teste, os mesmos em todas as luzes, duas das seis luzes novas quebram o limiar (\autoref{fig:luz}). Sob \texttt{shift\_1} e \texttt{shift\_4}, a \gls{FAR} desses frascos fica entre 22\% e 31\% em qualquer $N$; com $N = 20$, 30,8\% e 24,4\%, contra 1,4\% na luz do cadastro e uma garantia de 4,8\%. Mais imagens não resolvem, porque todas são da luz antiga: a \gls{FAR} passa da garantia a partir de $N = 4$ e não cai com $N$. As outras quatro luzes ficam dentro do limite, de 1,8\% a 4,4\% com $N = 20$.
+
+\begin{figure}[htb]
+	\caption{\label{fig:luz}FAR da regra do máximo nos cinco frascos normais do \texttt{vial}, por luz e por $N$. As linhas pontilhadas marcam a garantia $1/(N+1)$, válida na luz do cadastro.}
+	\centering
+	\includegraphics[width=\textwidth]{figuras/08_far_by_lighting.png}
+	\fonte{Elaborada pelo autor.}
+\end{figure}
+
+A luz nova desloca o score das peças boas muito mais que o dos defeitos. No mesmo frasco, com $N = 10$, o score sobe 29,7\% sob \texttt{shift\_1} nas peças normais e 6,6\% nas defeituosas; sob \texttt{shift\_4}, 27,4\% e 4,1\%. Ou seja, a luz nova faz uma peça boa parecer defeituosa.
+
+A máscara de fundo protege contra mudanças de exposição: sob \texttt{underexposed}, com $N = 20$, a \gls{FAR} é de 4,4\% com máscara e de 60,0\% sem ela. Contra \texttt{shift\_1} e \texttt{shift\_4}, não faz diferença, porque a mudança atinge o próprio frasco, que a máscara mantém. Na faixa de revisão, com $N = 10$, essas duas luzes mandam 25,7\% e 22,6\% das peças boas para revisão e só 0,8\% para rejeição direta. Na linha, a mudança de luz apareceria como um salto na taxa de revisão.
+
+% ----------------------------------------------------------
 \section{Desempenho do serviço}\label{sec:res-carga}
+% resultados.md seção 7; D020, D021
 
+O serviço (\autoref{sec:serving}) dá às imagens de teste o mesmo score dos experimentos, com diferença relativa abaixo de $10^{-5}$. A \autoref{tab:carga} resume o teste de carga, feito num Apple M4 Pro, com um processo e uma imagem por vez.
+
+\begin{table}[htb]
+	\ABNTEXfontereduzida
+	\caption{\label{tab:carga}Latência e vazão do serviço, um cliente.}
+	\centering
+	\begin{tabular}{@{}lrrrr@{}}
+		\toprule
+		Produto & p50 & p99 & Imagens/s & p50 com mapa de calor \\ \midrule
+		\texttt{bottle} & 132 ms & 140 ms & 7,5 & 147 ms \\
+		\texttt{screw}  & 133 ms & 134 ms & 7,5 & 153 ms \\
+		\texttt{vial}   & 119 ms & 121 ms & 8,4 & 171 ms \\ \bottomrule
+	\end{tabular}
+	\fonte{Elaborada pelo autor.}
+\end{table}
+
+Nos produtos com rotação, a busca no banco é a etapa mais cara (66~ms), seguida do DINOv2 (54~ms); no \texttt{vial}, sem rotação, o DINOv2 domina (83~ms contra 16~ms). Consultar no registro qual versão está em produção custa cerca de 1~ms por requisição, e carregar um banco de 270~MB, cerca de 70~ms. Na \gls{GPU}, o modelo ocupa 84~MB, e cada banco, 272~MB com rotação ou 46~MB no \texttt{vial}. Com clientes simultâneos, a vazão para em cerca de 8 imagens por segundo, e a latência cresce com a fila (p50 de 1,0~s com oito clientes): é o limite de um processo com uma \gls{GPU}. Escalar além disso, com fila e mais processos, não foi medido.
+
+% ----------------------------------------------------------
 \section{Monitoramento sob mudança de iluminação}\label{sec:res-monitoramento}
+% resultados.md seção 8; D022
 
+O monitor (\autoref{sec:monitoramento}) compara janelas de inspeções com as $N$ imagens do cadastro, sem rótulos, em três sinais: o score, a mediana das distâncias e o \textit{embedding} da imagem. Numa linha de peças boas, simulada com os cinco frascos normais de cada luz, o score disparou exatamente sob \texttt{shift\_1} e \texttt{shift\_4}, as duas luzes que quebram o limiar (p-valores de 0,0003 e 0,0020, para um critério de 0,01), e em nenhuma das outras. O \textit{embedding} também (0,0097 e 0,0067). É uma janela por luz: uma observação, não uma taxa de detecção.
+
+Nas imagens normais da luz do cadastro, o score e a mediana não deram nenhum falso alarme, em 40 janelas de 20 imagens nos três produtos. O \textit{embedding} deu falso alarme em 1 de 16 janelas no \texttt{vial}, e a frequência desse falso alarme varia de um cadastro para outro.
+
+Com muitos defeitos, nenhum sinal separa defeito de luz. Os conjuntos de teste têm de 72\% a 76\% de defeitos, e o score alarma neles em qualquer luz. Um alarme do monitor, portanto, abre uma investigação; sozinho, não autoriza recadastrar o produto.
+
+% ----------------------------------------------------------
 \section{Do benchmark à produção}\label{sec:discussao}
+
+\textbf{O benchmark mede ranqueamento; a fábrica precisa de um ponto de operação.} No \texttt{screw}, a \gls{AUROC} de 94,2 com $N = 10$ não diz que, com a regra do máximo, 7,6\% das peças boas disparam alarme e 24,2\% dos defeitos passam. Os dois números dependem do limiar, que o benchmark não escolhe.
+
+\textbf{Com poucas imagens, o problema é a instabilidade entre cadastros, não a média.} A garantia de falso alarme se confirmou em média, sem nenhum defeito na calibração. Mas, com $N$ de 5 a 20, o percentil 90 fica de 1,6 a 2,3 vezes acima dela. Daí as recomendações para o cadastro: pelo menos 10 imagens; mostrar ao operador a garantia junto com a sua condição; usar a faixa de revisão, que absorve a maior parte dos falsos alarmes; e acompanhar a taxa de alarmes e de revisão de cada produto.
+
+\textbf{A garantia supõe que a linha se pareça com o cadastro.} Uma mudança de iluminação quebra essa condição, e mais fotos da luz antiga não corrigem. A máscara protege só contra a exposição. A resposta é operacional: detectar a mudança, investigar a causa e só então recadastrar com fotos da luz nova. O monitor achou as duas luzes nocivas sem rótulos, mas o ciclo completo, da investigação ao recadastro, não foi testado.
+
+\textbf{Numa máquina, o serviço processou cerca de oito imagens por segundo.} Se isso atende uma linha depende da cadência dela. As escolhas de engenharia, como consultar o registro a cada requisição ou carregar os produtos sob demanda, custam milissegundos. No regime de poucas imagens, o banco de memória é um artefato de dados versionado como um modelo, e o próprio cadastro serve de referência para o monitor, sem exigir dados extras.

@@ -2,17 +2,153 @@
 \chapter{Metodologia}\label{cap:metodologia}
 % ----------------------------------------------------------
 % Fonte: docs/decisoes.md (D001 a D022) e CLAUDE.md (protocolo experimental).
+% Detalhes de implementação e verificação ficam no decisoes.md, não aqui.
 
+O método de detecção é publicado e ficou fixo: o AnomalyDINO \cite{damm2025anomalydino}. O objeto de estudo é o que vem depois dele: a escolha do limiar só com imagens normais, o desempenho que resulta dela e o sistema que leva esse limiar à produção. As Seções~\ref{sec:dados} a~\ref{sec:regras-metricas} tratam do experimento, e as Seções~\ref{sec:cadastro} a~\ref{sec:monitoramento}, do sistema.
+
+% ----------------------------------------------------------
 \section{Conjuntos de dados e categorias}\label{sec:dados}
+% D002, D005, D015, D019
 
+O MVTec AD \cite{bergmann2019mvtec} é um conjunto de referência para detecção de anomalias visuais na indústria, com 15 categorias de objetos e texturas. O treino só tem imagens normais; o teste tem normais e defeituosas. O MVTec AD 2 \cite{heckler2026mvtecad2} acrescenta variação controlada de iluminação: o treino foi fotografado com uma só luz (\textit{regular}), e o teste público fotografa cada objeto sob sete luzes, a regular e seis alteradas. Isso permite comparar o mesmo objeto sob luzes diferentes. Os dois conjuntos têm licença CC BY-NC-SA 4.0, de uso acadêmico.
+
+Foram estudadas três categorias (\autoref{tab:dados}):
+\begin{alineas}
+	\item \texttt{bottle}: objeto que chega sempre na mesma posição, com defeitos grandes. É o caso fácil, de controle;
+	\item \texttt{screw}: parafuso que aparece em qualquer ângulo e tem os menores defeitos do MVTec AD (área mediana de 0,3\% da imagem). É o caso difícil;
+	\item \texttt{vial}: frascos do MVTec AD 2, para o experimento de iluminação. Todos os cenários do MVTec AD 2 têm as sete luzes; o \texttt{vial} foi escolhido por ser o menor (0,77~GB), e os demais ficam como extensão.
+\end{alineas}
+
+A diferença entre \texttt{bottle} e \texttt{screw} aparece na correlação de Pearson pixel a pixel entre pares de imagens normais: 0,96 ou mais no \texttt{bottle} e 0,31 no \texttt{screw}. Ficaram fora as categorias com poucas imagens para estimar as taxas (como \texttt{toothbrush}) e as com anomalias lógicas, que o artigo do AnomalyDINO aponta como limitação (como \texttt{cable}). As texturas ficaram fora do escopo.
+
+\begin{table}[htb]
+	\ABNTEXfontereduzida
+	\caption{\label{tab:dados}Imagens das categorias estudadas.}
+	\centering
+	\begin{tabular}{@{}lrrrr@{}}
+		\toprule
+		\textbf{Categoria} & \textbf{Treino} & \textbf{Validação} & \textbf{Teste, normais} & \textbf{Teste, defeituosas} \\ \midrule
+		\texttt{bottle} & 209 & -- & 20 & 63 \\
+		\texttt{screw}  & 320 & -- & 41 & 119 \\
+		\texttt{vial}   & 291 & 41 & 35 (5 por luz) & 105 (15 por luz) \\ \bottomrule
+	\end{tabular}
+	\fonte{Elaborada pelo autor a partir de \textcite{bergmann2019mvtec} e \textcite{heckler2026mvtecad2}. Treino e validação só têm imagens normais.}
+\end{table}
+
+O \texttt{vial} tem só cinco frascos normais no teste, os mesmos nas sete luzes. Por isso, os resultados de iluminação são apresentados como tamanhos de efeito, sem testes de hipótese.
+
+% ----------------------------------------------------------
 \section{Método de detecção}\label{sec:metodo}
+% D003, D006, D013, D015
 
+O cadastro de um produto novo usa um modelo pré-treinado, sem reajustar os seus pesos. O AnomalyDINO usa o DINOv2 ViT-S/14 \cite{oquab2023dinov2}, um modelo de visão, para descrever cada \textit{patch} de $14 \times 14$~px da imagem por um vetor de 384 dimensões. As imagens são redimensionadas para 672~px, a resolução dos resultados principais do artigo. O banco de memória $\mathcal{B}$ reúne os vetores de todos os \textit{patches} das $N$ imagens normais do cadastro. A distância de um \textit{patch} $p$ ao banco é a distância de cosseno ao vizinho mais próximo,
+\begin{equation}\label{eq:dist-patch}
+	d(p, \mathcal{B}) = 1 - \max_{b \in \mathcal{B}} \langle p, b \rangle,
+\end{equation}
+com os vetores normalizados, e o score $s(x, \mathcal{B})$ da imagem $x$ é a média do 1\% de \textit{patches} mais distantes. Basta uma região pequena e diferente das referências para elevar o score.
+
+O método tem duas opções, configuradas por categoria (\autoref{qua:config}). A rotação acrescenta ao banco cada referência girada de 45° em 45°, para peças que giram. A máscara de fundo separa o objeto do fundo e zera a distância dos \textit{patches} de fundo. No \texttt{vial}, a configuração foi decidida só com as imagens normais de treino, antes de ver qualquer resultado do teste.
+
+\begin{quadro}[htb]
+	\caption{\label{qua:config}Configuração do detector por categoria.}
+	\begin{tabular}{|l|c|c|p{8cm}|}
+		\hline
+		\textbf{Categoria} & \textbf{Rotação} & \textbf{Máscara} & \textbf{Motivo} \\ \hline
+		\texttt{bottle} & sim & não & Configuração do artigo. \\ \hline
+		\texttt{screw}  & sim & sim & Configuração do artigo; o parafuso gira. \\ \hline
+		\texttt{vial}   & não & sim & O frasco fica sempre na mesma posição; a máscara cobre o produto nas imagens de treino. \\ \hline
+	\end{tabular}
+	\fonte{Elaborado pelo autor.}
+\end{quadro}
+
+A implementação foi validada reproduzindo o artigo nas 15 categorias do MVTec AD (\autoref{sec:res-reproducao}).
+
+% ----------------------------------------------------------
 \section{Protocolo experimental}\label{sec:protocolo}
+% D007, D010, D011, D015, D016
 
+A regra central é que nenhuma imagem defeituosa influencia o sistema: elas não entram no banco, no limiar nem na escolha de configurações, e servem só para medir os defeitos não detectados. É a situação de um produto novo, do qual a fábrica ainda não tem exemplos de defeito.
+
+\textbf{Sorteios.} Um cadastro é simulado sorteando $N$ imagens normais do treino, com $N \in \{1, 2, 4, 5, 8, 10, 16, 20\}$: os valores 1, 2, 5, 10 e 20 respondem à pergunta de pesquisa, e 4, 8 e 16 permitem comparar com o artigo. O sorteio é repetido com 500 sementes. Os sorteios são aninhados: o cadastro com 10 imagens contém o de 5, como se o operador acrescentasse fotos ao mesmo cadastro. As imagens normais não sorteadas, do treino e do teste, estimam a taxa de falso alarme; as defeituosas do teste estimam a taxa de defeitos não detectados.
+
+\textbf{\textit{Leave-one-out}.} As imagens do cadastro formam o próprio banco: contra ele, cada uma encontraria a si mesma e teria score perto de zero. Por isso, o score de calibração de cada imagem $x_i$ é calculado contra o banco das outras $N - 1$ (\textit{leave-one-out}, ou \gls{LOO}):
+\begin{equation}\label{eq:loo}
+	s_i = s\big(x_i, \mathcal{B}_{-i}\big).
+\end{equation}
+Com $N = 1$, não sobra banco, e não há como calibrar. Esse caso só aparece na avaliação do detector, e o cadastro exige no mínimo duas imagens.
+
+\textbf{Custo.} Repetir a busca para cada sorteio custaria horas por categoria. Como a distância ao banco é um mínimo sobre as referências, a distância de cada imagem a cada referência foi calculada uma vez, e cada banco sorteado virou um mínimo sobre $N$ colunas. O resultado é idêntico ao da busca direta, e os 500 sorteios rodam em cerca de um minuto.
+
+\textbf{Iluminação.} No \texttt{vial}, o cadastro usa só a luz regular, e as outras seis luzes simulam uma mudança de iluminação na linha depois do cadastro. Como cada frasco foi fotografado nas sete luzes, a comparação é pareada: o mesmo frasco, com o mesmo banco e o mesmo limiar, muda só de luz.
+
+\textbf{Reprodutibilidade.} As versões de todas as dependências estão fixadas, e cada execução grava a configuração e o \textit{commit} do código junto com os resultados. As partes críticas (\gls{LOO}, limiar e métricas) têm testes automatizados, conferidos com erros injetados de propósito no código. Os experimentos rodaram num Apple M4 Pro, na GPU.
+
+% ----------------------------------------------------------
 \section{Regras de limiar e métricas}\label{sec:regras-metricas}
+% D010, D011, D012, D017
 
+Uma imagem dispara alarme quando o seu score passa do limiar, $s(x) > \tau$. As regras calculam $\tau$ só com os $N$ scores \gls{LOO} do cadastro, ordenados como $s_{(1)} \le \dots \le s_{(N)}$:
+\begin{alineas}
+	\item \textbf{máximo}: $\tau = s_{(N)}$, o maior score normal visto;
+	\item \textbf{média mais três desvios}: $\tau = \bar{s} + 3\hat{\sigma}$. É a regra oficial do MVTec AD 2 \cite{heckler2026mvtecad2}, que lá é aplicada aos valores por pixel e aqui, ao score da imagem;
+	\item \textbf{conformal}: $\tau = s_{(k)}$, com $k = \lceil (N+1)(1-\alpha) \rceil$. Foi usado $\alpha = 0{,}1$, um valor usual; com $\alpha = 0{,}05$, a regra só existiria com $N = 20$. A regra só existe quando $k \le N$, o que exige $N \ge 9$.
+\end{alineas}
+
+\textbf{Garantia.} Se as peças boas da linha se comportarem como as do cadastro (mesmo produto, mesma câmera, mesma luz), a teoria conformal \cite{bates2023conformal} garante que a taxa de falso alarme esperada da regra do máximo é no máximo
+\begin{equation}\label{eq:garantia}
+	P\big(s(x_{\text{nova}}) > s_{(N)}\big) \le \frac{1}{N+1},
+\end{equation}
+ou seja, 33,3\% com $N = 2$, 16,7\% com $N = 5$, 9,1\% com $N = 10$ e 4,8\% com $N = 20$. Com os scores \gls{LOO}, a garantia continua valendo. Pela \autoref{eq:dist-patch}, tirar imagens do banco só pode aumentar as distâncias. Assim, cada score \gls{LOO}, calculado com $N - 1$ imagens, fica igual ou acima do score que a teoria exige, e o limiar também fica igual ou acima. O custo é um limiar um pouco mais alto, que pode deixar passar mais defeitos.
+
+A garantia tem duas ressalvas, ambas medidas neste trabalho. Ela vale em média entre cadastros, não para cada um: por isso, os resultados mostram também o percentil 90 entre os 500 sorteios, que representa um cadastro ruim. E ela exige que a linha se pareça com o cadastro: a mudança de iluminação do \texttt{vial} quebra essa condição de propósito.
+
+\textbf{Que erros a regra produz?} Dois: alarmar uma peça boa e deixar passar um defeito. As métricas principais são, portanto, a taxa de falso alarme (\gls{FAR}), a fração de imagens normais com alarme, e a taxa de defeitos não detectados, a fração de defeituosas sem alarme. No \texttt{vial}, a \gls{FAR} é medida separadamente em cada luz, junto com a variação do score de cada frasco entre a luz regular e as outras. A \gls{AUROC}, que não depende do limiar, serve só para comparar o detector com a literatura.
+
+\textbf{Como comparar cadastros de tamanhos diferentes?} Não pela taxa de defeitos não detectados de uma regra, porque cada regra muda de ponto de operação com $N$: a do máximo, por exemplo, gasta cada imagem a mais baixando a \gls{FAR}, e não pegando mais defeitos. Por isso, o efeito de $N$ também é medido numa \gls{FAR} fixa, com o limiar ajustado em cada sorteio nas imagens normais de avaliação. Esse limiar usa centenas de imagens que a fábrica não tem no cadastro: serve para medir o detector, não para operar.
+
+% ----------------------------------------------------------
 \section{Cadastro de produto}\label{sec:cadastro}
+% D018, D019
 
+O cadastro transforma um sorteio do experimento num processo de fábrica. O operador fotografa $N$ peças boas de um produto novo, e o sistema confere as fotos, monta o banco, calibra os limiares e registra uma versão do produto. Nenhuma imagem defeituosa entra em nenhum passo.
+
+\textbf{Validação das fotos.} Cada foto recusada sai num relatório com o motivo: arquivo ilegível; tamanho diferente do das demais, porque o banco exige uma única grade de \textit{patches}; lado menor abaixo de 672~px, porque ampliar a imagem não cria o detalhe que a câmera não captou; desfoque; e quase duplicata de outra foto. O desfoque é medido pela variância do laplaciano, relativa à mediana do lote: abaixo da metade, a foto é recusada. Duplicatas importam porque baixam o score \gls{LOO} das duas cópias e, com ele, o limiar; de cada grupo de quase duplicatas fica a foto mais nítida. Os dois cortes foram fixados só com imagens normais de treino, e nenhuma das 820 normais de treino das três categorias foi recusada.
+
+\textbf{Calibração e decisão.} O cadastro usa o mesmo código dos experimentos e reproduz exatamente os seus scores \gls{LOO}; assim, o que foi medido nos 500 sorteios vale para o sistema. Cadastros com menos de duas fotos são recusados. A decisão usa dois limiares:
+\begin{alineas}
+	\item \textbf{limiar baixo}: o máximo dos scores \gls{LOO}, que tem a garantia da \autoref{eq:garantia};
+	\item \textbf{limiar alto}: o limiar baixo somado à amplitude dos scores \gls{LOO} (máximo menos mínimo), uma heurística que se adapta à dispersão do produto.
+\end{alineas}
+Abaixo do limiar baixo, a peça recebe OK automático; acima do alto, é rejeitada; entre os dois, vai para revisão humana, com o mapa de calor. A regra foi fixada antes de qualquer medição e não foi ajustada depois.
+
+\textbf{Avisos ao operador.} O cadastro não bloqueia, mas avisa em dois casos: quando a garantia $1/(N+1)$ fica acima da meta de 10\%, dizendo quantas fotos faltam; e quando a máscara de fundo parece não ter achado o produto, com menos de 10\% ou mais de 90\% da imagem como primeiro plano. A garantia aparece sempre com a sua condição: vale em média, se as peças da linha se parecerem com as do cadastro. A rotação e a máscara são declaradas pelo operador, seguindo os critérios da \autoref{sec:metodo}.
+
+\textbf{Registro.} Cada produto é um modelo no registro do MLflow \cite{mlflow_registry}, e cada cadastro, uma versão nova, com o banco, os limiares e o relatório. Um apelido (\textit{alias}) \texttt{production} aponta para a versão em uso. O relatório guarda o \textit{hash} de cada foto, o que permite saber quais imagens formaram cada versão sem guardar as imagens.
+
+% ----------------------------------------------------------
 \section{Serviço de inferência e testes de carga}\label{sec:serving}
+% D020, D021
 
+O serviço é uma \gls{API} em FastAPI, num único processo, dono da \gls{GPU}, que atende uma imagem por vez. A rota principal recebe a foto de uma peça e o nome do produto e devolve o score, a decisão (OK, revisão, defeito ou imagem inválida), o mapa de calor, se pedido, e o tempo de cada etapa.
+
+A cada requisição, o serviço consulta no registro qual versão do produto está em produção. Um cadastro novo passa a valer na requisição seguinte, sem reiniciar o serviço. No máximo dois produtos ficam na memória; o usado há mais tempo sai quando um terceiro é pedido. Antes de rodar o modelo, o serviço repete na foto da linha as checagens do cadastro: resolução, grade de \textit{patches} e nitidez, com o corte gravado na versão. Uma foto reprovada volta como inválida, com o motivo, para ser refeita. O score é o mesmo dos experimentos, com a busca exata do vizinho mais próximo. Uma busca aproximada seria mais rápida, mas mudaria os scores, e os limiares calibrados no cadastro deixariam de valer.
+
+Ficaram fora do escopo o \textit{container}, a fila de requisições e os múltiplos processos. Eles mudariam boa parte do sistema sem mudar a pergunta de pesquisa; numa só máquina, dividiriam a mesma \gls{GPU}, e no Mac o \textit{container} ainda perderia o acesso a ela. Esses componentes são o caminho para escalar (\autoref{cap:conclusao}).
+
+O teste de carga mede o serviço em processo próprio, com 20 imagens de teste por produto. Há quatro cenários: a primeira requisição de cada produto; um cliente com 100 requisições por produto, mais 30 com mapa de calor; de um a oito clientes simultâneos; e a troca de produto a cada requisição, que obriga a carregar um banco por vez. A latência é medida pelo cliente, incluindo o envio da imagem, e a memória da \gls{GPU} é informada pelo próprio serviço.
+
+% ----------------------------------------------------------
 \section{Monitoramento}\label{sec:monitoramento}
+% D022
+
+O limiar do cadastro só vale enquanto a linha se parecer com o cadastro. O monitor procura sinais de que isso deixou de ser verdade, sem rótulos. O serviço registra cada inspeção numa linha de arquivo, com produto, versão, decisão, score e os sinais abaixo, e um \textit{script} analisa o registro em janelas de 20 inspeções consecutivas da mesma versão.
+
+A referência de cada versão são as próprias $N$ imagens do cadastro, com os sinais calculados por \gls{LOO}. São normais por construção, e o banco já guarda os seus vetores, então o monitor não precisa de dados extras. A alternativa usual, tomar como referência as primeiras imagens da produção, foi descartada: elas podem conter defeitos, e uma luz errada desde o início passaria despercebida. Cada janela é comparada com a referência em três sinais:
+\begin{alineas}
+	\item \textbf{score}, o mesmo da decisão, pelo teste de Kolmogorov--Smirnov (\gls{KS}) unilateral, que só alarma para valores maiores;
+	\item \textbf{mediana das distâncias dos \textit{patches} do produto}, também pelo \gls{KS} unilateral. A ideia é que uma luz nova eleva as distâncias no produto inteiro, enquanto um defeito eleva só alguns \textit{patches};
+	\item \textbf{\textit{embedding} da imagem}, a média dos vetores dos \textit{patches} do produto, pela \textit{maximum mean discrepancy} (\gls{MMD}) \cite{gretton2012kernel}, com teste de permutação.
+\end{alineas}
+Uma janela alarma num sinal quando o p-valor fica abaixo de 0,01. Esse valor é um critério de alarme, não um nível garantido: a referência e as inspeções dependem do mesmo cadastro, e o teste \gls{KS} supõe amostras independentes. A janela e o critério foram fixados antes da rodada de validação.
+
+A validação envia ao serviço, por HTTP, fluxos de imagens com e sem mudança de luz. Na luz do cadastro, as imagens normais medem o falso alarme do monitor. No \texttt{vial}, cada luz entra numa janela só com os cinco frascos normais, que representa uma linha de peças boas, e numa janela de 20 imagens com os defeituosos. Os conjuntos de teste, com mais de 70\% de defeitos, servem de caso extremo: mostram quanto cada sinal confunde defeito com mudança de luz. As janelas de cinco normais foram acrescentadas depois de uma rodada curta mostrar que as janelas cheias de defeitos alarmavam em qualquer luz; nenhum outro parâmetro mudou.

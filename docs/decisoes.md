@@ -1518,3 +1518,111 @@ pode conter imagens do MVTec (licença). Compilar com `make` em `monografia/`.
 defesa; a ficha catalográfica do template é a da UFSC e precisa ser conferida com o curso.
 
 **Monografia:** não entra (infraestrutura da escrita).
+
+## D024 — Metodologia, parte experimental (05/12/2026)
+
+**Contexto:** primeira parte da escrita (Seções 3.1 a 3.4: dados, detector, protocolo, regras e
+métricas). O cadastro, o serviço e o monitoramento (3.5 a 3.7) ficam para a parte seguinte.
+
+**Decisões de redação:**
+- **Cada número vem de uma entrada deste registro ou do `docs/resultados.md`**, e as contagens de
+  imagens foram conferidas de novo nos dados (`bottle` 209/20/63, `screw` 320/41/119, `vial`
+  291/41/35/105).
+- **O argumento de que o LOO preserva a garantia conformal (D010) entra no texto, com equação.** É
+  a parte do método que não vem pronta da literatura e a mais provável de ser perguntada.
+- **A regra média + 3σ é apresentada como adaptação:** no MVTec AD 2 ela usa os valores por pixel da
+  validação; aqui, os scores de imagem da calibração (pesquisa bibliográfica, Sec. 4.2.2 do paper).
+- **Afirmação corrigida antes de entrar:** "as execuções rodaram a partir de código registrado" é
+  falso para as tabelas e experimentos do D009, D013 e D016. O texto diz que, nesses casos, o código
+  foi conferido contra um commit identificado.
+- **Leitura marcada como leitura:** o giro do frasco em torno do eixo é inferido da etiqueta que muda
+  de lugar (D015), não medido.
+
+**Referências conferidas** (marcas atualizadas na pesquisa bibliográfica):
+- MVTec AD, CVPR 2019: Crossref (doi:10.1109/CVPR.2019.00982, p. 9584–9592). A página da CVF
+  recusou a consulta automática.
+- DINOv2: página do arXiv (2304.07193). A publicação no TMLR não pôde ser confirmada (o OpenReview
+  bloqueou a consulta automática), então a citação é ao preprint.
+- Gretton et al. (MMD): página do JMLR (v. 13, n. 25, p. 723–773, 2012). Entra na Seção 3.7.
+
+**Problema do template:** as listas de siglas e símbolos são `longtable` e avançam o contador de
+tabelas, e a primeira tabela do texto saía como "Tabela 2" (no template original, "Tabela 3"). O
+contador é zerado depois dos elementos pré-textuais.
+
+**Uso de assistentes de IA (decisão do Gabriel em 05/12):** não entra na monografia. O Gabriel
+menciona a ajuda por conta própria. O texto descreve testes e injeção de bugs, sem as revisões
+externas feitas por outros assistentes.
+
+**Reescrita enxuta (05/12, pedido do Gabriel):** monografia de MBA, meta de 30 a 35 páginas
+textuais. As Seções 3.1 a 3.4 caíram de 8 para menos de 4 páginas. Saíram do texto (ficam neste
+registro): diferenças de implementação (FAISS, semente do PCA, commit do DINOv2), tempos e erro
+numérico da decomposição por pares, critérios detalhados de seleção e a definição formal do limiar
+ideal. Portas fechadas na mesma passada: correlação definida (Pearson pixel a pixel, notebook 03),
+672 px e α justificados, "permutável" trocado por "a linha se parece com o cadastro".
+
+**Revisão externa (Astra, 05/12):** aceitos os três ajustes. O detector é descrito como "modelo
+pré-treinado, sem reajustar os pesos"; o último parágrafo da 3.4 virou duas perguntas curtas; a 3.1
+diz que as sete luzes usam os mesmos cinco frascos. As sugestões para a Introdução (abrir com a
+decisão da fábrica, delimitar "em produção") ficaram comentadas em `introducao.tex`, e as perguntas
+sugeridas abriram o `docs/perguntas_banca.md`. Ordem aceita: Resultados antes do resto.
+
+**Monografia:** é a própria Seção 3.1 a 3.4.
+
+## D025 — Resultados e discussão (05/12/2026)
+
+**Contexto:** Capítulo 4 escrito antes do resto da Metodologia, como o Astra sugeriu: a história do
+trabalho está no parafuso e nos frascos sob luz nova.
+
+**Decisões de redação:**
+- **Seis páginas, não onze.** Duas figuras (curva FAR × defeitos não detectados, `05`; FAR por
+  luz, `08`) e cinco tabelas. Os números exatos ficam nas tabelas; dispersão, faixa de revisão e
+  monitoramento vão em tabela ou texto, sem figura.
+- **Ficaram de fora:** a decomposição da distância entre a regra e o limiar ideal em três parcelas
+  (D017), complexa e com uma parcela de causa não investigada; o histórico das versões do cadastro; os
+  detalhes do falso alarme do embedding entre 40 cadastros.
+- **Discussão em quatro afirmações curtas**, cada uma apoiada num resultado do capítulo.
+- **Frase corrigida antes de entrar:** "o percentil 90 fica de duas a três vezes acima da garantia".
+  Pela tabela, a razão vai de 1,6 a 2,3 com N de 5 a 20.
+- **Conferido nos dados:** a maior parte dos defeitos perdidos do `screw` é `manipulated_front` (52% de
+  24 imagens, cerca de 12,5 dos cerca de 19 perdidos com FAR de 5% e N = 20).
+
+**Figuras:** o Makefile copia de `outputs/figures/` para `monografia/figuras/` (fora do Git) antes
+de compilar.
+
+**Monografia:** é o próprio Capítulo 4. As perguntas que ele induz estão em `docs/perguntas_banca.md`.
+
+## D026 — Metodologia do sistema: cadastro, serviço e monitoramento (05/12/2026)
+
+**Contexto:** Seções 3.5 a 3.7, escritas depois dos Resultados. O capítulo inteiro ocupa 6 páginas
+(14 a 19); a monografia tem hoje 12 páginas textuais escritas, contando Metodologia e Resultados.
+
+**Decisões de redação:**
+- **Cada seção diz o que o sistema faz e por quê, sem detalhes de implementação.** Ficaram no
+  registro: rotas da API, códigos de erro, blocos da busca, sementes das permutações, os critérios
+  numéricos de duplicata e as revisões externas.
+- **A frase "numa máquina, fila e workers não aumentam a capacidade" foi trocada antes de entrar.**
+  O ganho não foi medido (D021); o texto diz que esses componentes mudariam o sistema sem mudar a
+  pergunta e dividiriam a mesma GPU.
+- **O ajuste do desenho da validação do monitor (janelas de cinco normais acrescentadas depois de
+  uma rodada curta) está no texto,** porque muda a leitura do resultado e foi feito antes da rodada
+  definitiva.
+
+**Mapa de perguntas:** cinco perguntas novas. A resposta sobre as texturas foi fechada com o
+Gabriel: escopo em objetos, sem citar prazo; o mesmo vale para a escolha do `vial`.
+
+**Monografia:** é a própria Seção 3.5 a 3.7.
+
+**Revisão externa do Capítulo 4 (Astra, 05/12/2026).** Os quatro pontos foram conferidos e aceitos:
+- **4,2% e 1,4% na mesma luz pareciam contraditórios.** O primeiro é a FAR das normais de avaliação
+  na luz regular; o segundo, só dos cinco frascos do teste (D016, figura `08`). A Seção 4.5 diz agora
+  de onde vem cada um.
+- **Título da 4.3:** "mais imagens não melhoram a regra do máximo" contrariava a Tabela 3 (FAR do
+  `screw` de 15,0% para 4,4% entre N = 2 e 20). Novo título: "Com a regra do máximo, mais fotos
+  reduzem principalmente os falsos alarmes".
+- **14,7% contra 24,2% (D011) muda a regra e o N ao mesmo tempo.** O texto apresenta a comparação como
+  entre duas opções de cadastro, sem atribuir o ganho a uma delas.
+- **"Levar o detector à linha custa pouco"** virou o que foi medido: cerca de oito imagens por
+  segundo, com a ressalva da cadência da linha.
+- No mapa de perguntas, a resposta "Cinco frascos bastam?" deixou de abrir com "sim".
+
+Ordem seguinte, sugerida pelo Astra: Introdução e Conclusão antes da Fundamentação.

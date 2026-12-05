@@ -67,7 +67,7 @@ brazil				% o último idioma é o principal do documento
 
 %Lista de quadros
 %Além de figuras e tabelas, o TCC contém quadros? Caso afirmativo digite sim ou deixe em branco para não (\contemquadros{}).
-\contemquadros{}
+\contemquadros{sim}
 
 %Lista de siglas (opcional).
 %Deseja incluir lista de abreviaturas e siglas? Caso afirmativo digite sim ou deixe em branco para não (\contemsiglas{}).
@@ -225,6 +225,8 @@ brazil				% o último idioma é o principal do documento
 	% Capa, folha de rosto, ficha bibliografica, errata, folha de aprovação
 	% Dedicatória, agradecimentos, epígrafe (opcional), resumos, listas
 	\input{pre_textual/pretextual}
+	% As listas de siglas e símbolos são longtables e avançam o contador de tabelas.
+	\setcounter{table}{0}
 
 	% Elementos textuais
 	\textual

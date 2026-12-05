@@ -19,7 +19,7 @@ O próprio artigo lista limitações que viram ameaças à validade. O método m
 | Cohen, Hoshen. *Sub-Image Anomaly Detection with Deep Pyramid Correspondences* (SPADE). arXiv:2005.02357, 2020 | [NV] | kNN em features pré-treinadas mais correspondência por pixel | Origem do "features congeladas + kNN" | FT (breve) |
 | Defard, Setkov, Loesch, Audigier. *PaDiM*. ICPR 2021 Workshops. arXiv:2011.08785 | [NV] | Gaussiana por posição de patch, distância de Mahalanobis | Ancestral das alternativas por subespaço/covariância | FT (breve) |
 | Caron et al. *Emerging Properties in Self-Supervised Vision Transformers* (DINO). ICCV 2021. arXiv:2104.14294 | [NV] | Autodestilação sem rótulos em ViT | Base conceitual do backbone | FT |
-| Oquab et al. *DINOv2: Learning Robust Visual Features without Supervision*. TMLR 2024. arXiv:2304.07193 | [NV] (venue TMLR a confirmar) | Features gerais congeladas, ViT-S/B/L/g | Backbone do método | FT + MET |
+| Oquab et al. *DINOv2: Learning Robust Visual Features without Supervision*. TMLR 2024. arXiv:2304.07193 | [V] como preprint do arXiv (05/12/2026); TMLR não confirmado, citar pelo arXiv | Features gerais congeladas, ViT-S/B/L/g | Backbone do método | FT + MET |
 | Siméoni et al. *DINOv3*. arXiv:2508.10104, 2025 | [NV] (ID do arXiv não confirmado) (preprint) | Backbone sucessor; já usado em FoundAD e AD-DINOv3 | Trabalho futuro | FT / trabalhos futuros |
 | Jeong et al. *WinCLIP: Zero-/Few-Shot Anomaly Classification and Segmentation*. CVPR 2023. arXiv:2303.14814 | [NV] (venue confirmada indiretamente pela lista de referências do UniVAD) | CLIP com ensemble de prompts; WinCLIP+ acrescenta memória few-shot | Referência zero-shot que o AnomalyDINO supera (1-shot 93,1 → 96,6) | FT (paradigma CLIP) + TR |
 
@@ -571,7 +571,7 @@ Entradas abaixo têm autores, título, venue/ID e ano conferidos em fonte primá
 | Cohen, Hoshen. *Sub-Image Anomaly Detection with Deep Pyramid Correspondences*. arXiv:2005.02357, 2020 | [NV] | Tudo |
 | Defard, Setkov, Loesch, Audigier. *PaDiM…* ICPR Workshops 2021 (LNCS). arXiv:2011.08785 | [NV] | Volume LNCS, páginas |
 | Caron et al. *Emerging Properties in Self-Supervised Vision Transformers*. ICCV 2021. arXiv:2104.14294 | [NV] | Autores completos, páginas |
-| Oquab et al. *DINOv2: Learning Robust Visual Features without Supervision*. TMLR 2024. arXiv:2304.07193 | [NV] | Venue TMLR no OpenReview |
+| Oquab et al. *DINOv2: Learning Robust Visual Features without Supervision*. TMLR 2024. arXiv:2304.07193 | [V] arXiv (05/12/2026) | Venue TMLR: OpenReview bloqueou a consulta automática; citado como preprint |
 | Siméoni et al. *DINOv3*. arXiv:2508.10104, 2025 | [NV] (preprint) | ID e autores |
 | Jeong, Zou, Kim, Zhang, Ravichandran, Dabeer. *WinCLIP*. CVPR 2023. arXiv:2303.14814 | [NV]/[P] | Páginas |
 | Li, Huang, Xue, Zhou. *MuSc*. ICLR 2024 | [NV] | Tudo |
@@ -591,14 +591,14 @@ Entradas abaixo têm autores, título, venue/ID e ano conferidos em fonte primá
 | Kreuzberger, Kühl, Hirschl. IEEE Access 11:31866–31879, 2023. doi:10.1109/ACCESS.2023.3262138 | [P] | Volume, páginas, DOI |
 | Paleyes, Urma, Lawrence. ACM CSUR 55(6), art. 114, 2022. doi:10.1145/3533378 | [P] | Venue e DOI |
 | Lipton, Wang, Smola. *Detecting and Correcting for Label Shift with Black Box Predictors*. ICML 2018 | [NV] | Conferir |
-| Gretton, Borgwardt, Rasch, Schölkopf, Smola. *A Kernel Two-Sample Test*. JMLR 13:723–773, 2012 | [NV] | Conferir |
+| Gretton, Borgwardt, Rasch, Schölkopf, Smola. *A Kernel Two-Sample Test*. JMLR 13:723–773, 2012 | [V] (página do JMLR, 05/12/2026: v. 13, n. 25, p. 723–773) | — |
 | Johnson, Douze, Jégou. *Billion-scale Similarity Search with GPUs*. IEEE TBD 7(3):535–547, 2021 | [NV] | Conferir |
 | Akcay et al. *Anomalib: A Deep Learning Library for Anomaly Detection*. arXiv:2202.08341 (ICIP 2022?) | [P] | Autores completos, venue |
 | Zhang, Zhao, Zhang, Sun, Chen. *Industrial Anomaly Detection with Domain Shift…* (AeBAD). arXiv:2304.02216 | [P] | Versão em periódico |
 | Liu et al. *Unsupervised Continual Anomaly Detection with Contrastively-Learned Prompt* (UCAD). AAAI 2024 | [P] | Autores |
 | Costanzino et al. *Test Time Training for Industrial Anomaly Segmentation*. CVPRW 2024. arXiv:2404.03743 | [P] | Páginas |
 | *Unsupervised industrial anomaly detection using paired well-lit and low-light images*. JCDE 12(5), 2025 | [NV] | Autores |
-| Bergmann, Fauser, Sattlegger, Steger. *MVTec AD…* CVPR 2019; Bergmann, Batzner, Fauser, Sattlegger, Steger. IJCV 129(4):1038–1059, 2021 | [P] (títulos [V]) | Autores, páginas, volume |
+| Bergmann, Fauser, Sattlegger, Steger. *MVTec AD…* CVPR 2019; Bergmann, Batzner, Fauser, Sattlegger, Steger. IJCV 129(4):1038–1059, 2021 | CVPR 2019 [V] (Crossref, 05/12/2026: p. 9584–9592, doi:10.1109/CVPR.2019.00982); IJCV 2021 [P] | IJCV: autores, páginas, volume |
 | Jezek, Jonak, Burget, Dvorak, Skotak. MPDD. ICUMT 2021, pp. 66–71. doi:10.1109/ICUMT54235.2021.9631567 | [P] | Lista de autores |
 | Mishra, Verk, Fornasier, Piciarelli, Foresti. *VT-ADL…* (BTAD). IEEE ISIE 2021. arXiv:2104.10036 | [P] | Título |
 | Bergmann, (Jin?), Sattlegger, Steger. *The MVTec 3D-AD Dataset…* VISAPP 2022, pp. 202–213. doi:10.5220/0010865000003124 | [P] | Lista de autores |
